@@ -12,6 +12,8 @@ import {
   ScrollView,
   Alert,
   Platform,
+  ,
+  StatusBar
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import DateTimePicker from '@react-native-community/datetimepicker';
@@ -694,7 +696,7 @@ const styles = StyleSheet.create({
   },
   topSection: {
     backgroundColor: Colors.white,
-    paddingTop: 52,
+    paddingTop: Platform.OS === 'ios' ? 12 : (StatusBar.currentHeight ? StatusBar.currentHeight + 12 : 36),
     borderBottomWidth: 1,
     borderBottomColor: Colors.border,
   },

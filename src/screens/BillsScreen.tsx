@@ -9,7 +9,9 @@ import {
   RefreshControl,
   ScrollView,
   TextInput,
-  Linking
+  Linking,
+  Platform,
+  StatusBar
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Receipt, CreditCard, Clock, Search, ArrowLeft, Filter, Download, FileText } from 'lucide-react-native';
@@ -303,7 +305,7 @@ const styles = StyleSheet.create({
   },
   topSection: {
     backgroundColor: Colors.white,
-    paddingTop: 52,
+    paddingTop: Platform.OS === 'ios' ? 12 : (StatusBar.currentHeight ? StatusBar.currentHeight + 12 : 36),
     borderBottomWidth: 1,
     borderBottomColor: Colors.border,
     paddingBottom: 16,

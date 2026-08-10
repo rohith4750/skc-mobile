@@ -9,6 +9,8 @@ import {
   StatusBar,
   ActivityIndicator,
   Alert,
+  ,
+  Platform
 } from 'react-native';
 import { ArrowLeft, User, Phone, Calendar, Clock, Package, Share2, CheckCircle, Edit3, Trash2, DollarSign, TrendingDown, Plus } from 'lucide-react-native';
 import { Colors, Shadows, Radii } from '../theme/colors';
@@ -328,7 +330,7 @@ const styles = StyleSheet.create({
     borderBottomColor: Colors.border,
   },
   safeHeader: {
-    paddingTop: 48,
+    paddingTop: Platform.OS === 'ios' ? 12 : (StatusBar.currentHeight ? StatusBar.currentHeight + 12 : 36),
   },
   headerTop: {
     flexDirection: 'row',

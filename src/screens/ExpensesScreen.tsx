@@ -14,6 +14,8 @@ import {
   ScrollView,
   Alert,
   Platform,
+  ,
+  StatusBar
 } from 'react-native';
 import {
   ArrowLeft,
@@ -742,7 +744,7 @@ const styles = StyleSheet.create({
   },
   header: {
     backgroundColor: Colors.white,
-    paddingTop: Platform.OS === 'ios' ? 48 : 42,
+    paddingTop: Platform.OS === 'ios' ? 12 : (StatusBar.currentHeight ? StatusBar.currentHeight + 12 : 36),
     borderBottomWidth: 1,
     borderBottomColor: Colors.border,
     paddingBottom: 10,

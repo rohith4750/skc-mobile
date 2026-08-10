@@ -10,6 +10,9 @@ import {
   SafeAreaView,
   TextInput,
   Alert,
+  ,
+  Platform,
+  StatusBar
 } from 'react-native';
 import { Package, Plus, Search, AlertTriangle, ArrowLeft } from 'lucide-react-native';
 import { Colors, Shadows, Radii } from '../theme/colors';
@@ -161,7 +164,7 @@ const styles = StyleSheet.create({
   },
   header: {
     backgroundColor: Colors.white,
-    paddingTop: 52,
+    paddingTop: Platform.OS === 'ios' ? 12 : (StatusBar.currentHeight ? StatusBar.currentHeight + 12 : 36),
     borderBottomWidth: 1,
     borderBottomColor: Colors.border,
   },

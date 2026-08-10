@@ -154,23 +154,23 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.white,
     borderTopWidth: 1,
     borderTopColor: Colors.border,
-    ...Shadows.small,
+    ...Shadows.medium,
   },
   tabBarLabel: {
     fontSize: 11,
-    fontWeight: '600',
+    fontWeight: '700',
     marginTop: 2,
     letterSpacing: -0.2,
   },
   iconWrapper: {
-    width: 40,
+    width: 44,
     height: 32,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: 16,
   },
   iconWrapperActive: {
-    backgroundColor: Colors.primaryLight,
+    backgroundColor: Colors.secondaryLight + '40',
   },
 });
 

@@ -96,20 +96,17 @@ const LoginScreen = ({ navigation }: any) => {
                <Image 
                   source={require('../assets/icon.png')}
                   style={styles.logo}
-                  resizeMode="contain"
+                  resizeMode="cover"
                />
             </View>
-            <Text style={styles.title}>SKC Caterers</Text>
-            <View style={styles.badgeContainer}>
-              <ShieldCheck size={14} color={Colors.primaryDark} />
-              <Text style={styles.badgeText}>MANAGEMENT PORTAL</Text>
-            </View>
+            <Text style={styles.brandTitle}>SKC</Text>
+            <Text style={styles.brandSubtitle}>HERITAGE CULINARY SYSTEM</Text>
           </View>
 
           {/* Login Card */}
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>Sign In</Text>
-            <Text style={styles.cardSub}>Access your manager dashboard</Text>
+            <Text style={styles.cardTitle}>Welcome Back</Text>
+            <Text style={styles.cardSub}>Sign in to your management console</Text>
 
             {error ? (
               <View style={styles.errorBanner}>
@@ -176,8 +173,8 @@ const LoginScreen = ({ navigation }: any) => {
                 <ActivityIndicator color={Colors.white} size="small" />
               ) : (
                 <>
-                  <Text style={styles.loginButtonText}>Sign In</Text>
-                  <ArrowRight size={18} color={Colors.white} />
+                  <ShieldCheck size={18} color={Colors.white} />
+                  <Text style={styles.loginButtonText}>Secure Login</Text>
                 </>
               )}
             </TouchableOpacity>
@@ -201,24 +198,22 @@ const LoginScreen = ({ navigation }: any) => {
                 />
 
                 <View style={styles.modalActions}>
-                  <TouchableOpacity
-                    style={styles.modalCancelBtn}
+                  <TouchableOpacity 
+                    style={[styles.modalBtn, styles.modalCancelBtn]} 
                     onPress={() => setShowForgotModal(false)}
-                    activeOpacity={0.7}
+                    disabled={forgotLoading}
                   >
                     <Text style={styles.modalCancelText}>Cancel</Text>
                   </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={[styles.modalSubmitBtn, forgotLoading && styles.loginButtonDisabled]}
+                  <TouchableOpacity 
+                    style={[styles.modalBtn, styles.modalConfirmBtn]} 
                     onPress={handleForgotPassword}
                     disabled={forgotLoading}
-                    activeOpacity={0.8}
                   >
                     {forgotLoading ? (
                       <ActivityIndicator color={Colors.white} size="small" />
                     ) : (
-                      <Text style={styles.modalSubmitText}>Send Code</Text>
+                      <Text style={styles.modalConfirmText}>Send Code</Text>
                     )}
                   </TouchableOpacity>
                 </View>
@@ -249,42 +244,34 @@ const styles = StyleSheet.create({
     marginBottom: 32,
   },
   logoContainer: {
-    width: 72,
-    height: 72,
-    borderRadius: Radii.xl,
-    backgroundColor: Colors.white,
+    width: 90,
+    height: 90,
+    borderRadius: 45,
+    backgroundColor: Colors.black,
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 14,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    ...Shadows.medium,
+    marginBottom: 12,
+    borderWidth: 5,
+    borderColor: Colors.secondary,
+    overflow: 'hidden',
+    ...Shadows.goldGlow,
   },
   logo: {
-    width: 48,
-    height: 48,
+    width: '100%',
+    height: '100%',
   },
-  title: {
-    fontSize: 26,
+  brandTitle: {
+    fontSize: 28,
     fontWeight: '800',
-    color: Colors.text,
-    letterSpacing: -0.5,
+    color: Colors.primary,
+    letterSpacing: 1,
+    marginBottom: 4,
   },
-  badgeContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.primaryLight,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: Radii.pill,
-    marginTop: 8,
-    gap: 5,
-  },
-  badgeText: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: Colors.primaryDark,
-    letterSpacing: 0.8,
+  brandSubtitle: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: Colors.secondary,
+    letterSpacing: 1.5,
   },
   card: {
     backgroundColor: Colors.white,
@@ -295,9 +282,9 @@ const styles = StyleSheet.create({
     ...Shadows.medium,
   },
   cardTitle: {
-    fontSize: 20,
+    fontSize: 22,
     fontWeight: '800',
-    color: Colors.text,
+    color: Colors.primary,
     letterSpacing: -0.3,
   },
   cardSub: {
@@ -343,7 +330,7 @@ const styles = StyleSheet.create({
   inputContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Colors.background,
+    backgroundColor: Colors.surfaceSubtle,
     borderRadius: Radii.md,
     borderWidth: 1,
     borderColor: Colors.border,

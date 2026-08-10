@@ -11,6 +11,9 @@ import {
   TextInput,
   Alert,
   Linking,
+  ,
+  Platform,
+  StatusBar
 } from 'react-native';
 import * as Lucide from 'lucide-react-native';
 import { Colors, Shadows, Radii } from '../theme/colors';
@@ -194,7 +197,7 @@ const styles = StyleSheet.create({
   },
   topSection: {
     backgroundColor: Colors.white,
-    paddingTop: 52,
+    paddingTop: Platform.OS === 'ios' ? 12 : (StatusBar.currentHeight ? StatusBar.currentHeight + 12 : 36),
     borderBottomWidth: 1,
     borderBottomColor: Colors.border,
   },

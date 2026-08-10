@@ -9,7 +9,9 @@ import {
   Modal,
   FlatList,
   Alert,
-  Linking
+  Linking,
+  Platform,
+  StatusBar
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
@@ -316,7 +318,7 @@ const styles = StyleSheet.create({
   },
   header: {
     paddingHorizontal: 18,
-    paddingTop: 52,
+    paddingTop: Platform.OS === 'ios' ? 12 : (StatusBar.currentHeight ? StatusBar.currentHeight + 12 : 36),
     paddingBottom: 14,
     backgroundColor: Colors.white,
     borderBottomWidth: 1,

@@ -10,6 +10,8 @@ import {
   SafeAreaView,
   TextInput,
   Alert,
+  Platform,
+  StatusBar,
 } from 'react-native';
 import { UserCheck, Plus, Search, Phone, Mail, Building2, ChevronRight, ArrowLeft } from 'lucide-react-native';
 import { Colors, Shadows, Radii } from '../theme/colors';
@@ -24,7 +26,7 @@ const SupervisorsScreen = ({ navigation }: any) => {
     isFetching, 
     refetch 
   } = useGetSupervisorsQuery(undefined, {
-    refetchOnMountOrArgChange: true
+    refetchOnMountOrArgChange: true,
   });
 
   const onRefresh = useCallback(() => {
@@ -36,44 +38,51 @@ const SupervisorsScreen = ({ navigation }: any) => {
   }, []);
 
   const filteredSupervisors = useMemo(() => {
-    return supervisors.filter(sv => {
-      const query = searchQuery.toLowerCase();
-      return (
-        sv.name?.toLowerCase().includes(query) ||
-        sv.phone?.toLowerCase().includes(query) ||
-        sv.cateringServiceName?.toLowerCase().includes(query)
-      );
+    return supervisors.filter((item: any) => {
+      const q = searchQuery.toLowerCase().trim();
+      if (!q) return true;
+      const nameMatch = item.name?.toLowerCase().includes(q);
+      const phoneMatch = item.phone?.toLowerCase().includes(q);
+      return nameMatch || phoneMatch;
     });
   }, [supervisors, searchQuery]);
 
-  const renderSupervisorItem = ({ item }: { item: any }) => (
-    <View style={[styles.svCard, Shadows.small]}>
+  const renderItem = ({ item }: { item: any }) => (
+    <View style={[styles.card, Shadows.small]}>
       <View style={styles.cardHeader}>
         <View style={styles.avatar}>
-          <Text style={styles.avatarText}>{item.name?.charAt(0).toUpperCase() || 'S'}</Text>
+          <Text style={styles.avatarText}>
+            {item.name ? item.name.charAt(0).toUpperCase() : '?'}
+          </Text>
         </View>
         <View style={styles.headerInfo}>
-          <Text style={styles.svName}>{item.name}</Text>
-          <View style={styles.serviceRow}>
-            <Building2 size={12} color={Colors.primary} />
-            <Text style={styles.serviceText}>{item.cateringServiceName || 'SKC Catering'}</Text>
+          <Text style={styles.name}>{item.name}</Text>
+          <View style={[styles.statusBadge, { backgroundColor: item.isActive ? Colors.successLight : Colors.errorLight }]}>
+            <Text style={[styles.statusText, { color: item.isActive ? Colors.success : Colors.textTertiary }]}>
+              {item.isActive ? 'Active' : 'Inactive'}
+            </Text>
           </View>
-        </View>
-        <View style={[styles.statusBadge, { backgroundColor: item.isActive ? Colors.successLight : Colors.errorLight }]}>
-          <Text style={[styles.statusText, { color: item.isActive ? Colors.success : Colors.error }]}>
-            {item.isActive ? 'ACTIVE' : 'INACTIVE'}
-          </Text>
         </View>
       </View>
 
-      <View style={styles.contactSection}>
-        <View style={styles.contactRow}>
-          <Phone size={13} color={Colors.textTertiary} />
-          <Text style={styles.contactText}>{item.phone || 'No phone'}</Text>
-        </View>
-        <View style={styles.contactRow}>
-          <Mail size={13} color={Colors.textTertiary} />
-          <Text style={styles.contactText}>{item.email || 'No email'}</Text>
+      <View style={styles.cardBody}>
+        {item.phone && (
+          <View style={styles.infoRow}>
+            <Phone size={14} color={Colors.textTertiary} />
+            <Text style={styles.infoText}>{item.phone}</Text>
+          </View>
+        )}
+        {item.email && (
+          <View style={styles.infoRow}>
+            <Mail size={14} color={Colors.textTertiary} />
+            <Text style={styles.infoText}>{item.email}</Text>
+          </View>
+        )}
+        <View style={styles.infoRow}>
+          <Building2 size={14} color={Colors.textTertiary} />
+          <Text style={styles.infoText}>
+            {item.assignedEventsCount || 0} active assignments
+          </Text>
         </View>
       </View>
 
@@ -127,21 +136,21 @@ const SupervisorsScreen = ({ navigation }: any) => {
       ) : (
         <FlatList
           data={filteredSupervisors}
-          renderItem={renderSupervisorItem}
-          keyExtractor={(item) => item.id}
+          keyExtractor={(item) => String(item.id)}
+          renderItem={renderItem}
           contentContainerStyle={styles.listContent}
-          showsVerticalScrollIndicator={false}
           refreshControl={
-            <RefreshControl 
-              refreshing={isFetching} 
-              onRefresh={onRefresh} 
-              tintColor={Colors.primary} 
+            <RefreshControl
+              refreshing={isFetching}
+              onRefresh={onRefresh}
+              tintColor={Colors.primary}
+              colors={[Colors.primary]}
             />
           }
           ListEmptyComponent={
             <View style={styles.centerContainer}>
               <UserCheck size={48} color={Colors.border} />
-              <Text style={styles.emptyText}>No supervisors found</Text>
+              <Text style={styles.emptyMsg}>No supervisors found</Text>
             </View>
           }
         />
@@ -163,7 +172,7 @@ const styles = StyleSheet.create({
   },
   header: {
     backgroundColor: Colors.white,
-    paddingTop: 52,
+    paddingTop: Platform.OS === 'ios' ? 12 : (StatusBar.currentHeight ? StatusBar.currentHeight + 12 : 36),
     borderBottomWidth: 1,
     borderBottomColor: Colors.border,
   },

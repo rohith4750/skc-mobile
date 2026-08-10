@@ -11,6 +11,8 @@ import {
   Platform,
   ActivityIndicator,
   Alert,
+  ,
+  StatusBar
 } from 'react-native';
 import { ArrowLeft, User, Phone, Mail, MapPin, Save } from 'lucide-react-native';
 import { Colors, Shadows, Radii } from '../theme/colors';
@@ -198,7 +200,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 18,
-    paddingTop: 52,
+    paddingTop: Platform.OS === 'ios' ? 12 : (StatusBar.currentHeight ? StatusBar.currentHeight + 12 : 36),
     paddingBottom: 14,
     backgroundColor: Colors.white,
     borderBottomWidth: 1,

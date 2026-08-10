@@ -1,20 +1,20 @@
 export const Colors = {
-  primary: '#D97706', // Premium Warm Gold
-  primaryLight: '#FEF3C7', // Warm Amber Gold Tint
-  primaryDark: '#B45309', // Deep Rich Gold Accent
-  secondary: '#0F172A', // Slate 900 Royal Navy
-  secondaryLight: '#1E293B', // Slate 800
-  accent: '#F59E0B', // Glowing Amber
-  accentLight: '#FFFBEB',
-  background: '#F8FAFC', // Ultra Clean Pearl Canvas
-  surface: '#FFFFFF',
-  surfaceSubtle: '#F1F5F9', // Slate 100
-  text: '#0F172A', // Slate 900 high readability
-  textSecondary: '#475569', // Slate 600
-  textTertiary: '#94A3B8', // Slate 400
-  border: '#E2E8F0', // Slate 200 clean borders
-  borderLight: '#F1F5F9', // Subtle border
-  borderGold: '#FDE68A', // Elegant Gold Border Accent
+  primary: '#7A0016', // Deep Maroon/Red
+  primaryLight: '#A31C34', // Lighter shade of Primary
+  primaryDark: '#54000F', // Darker shade of Primary
+  secondary: '#D4AF37', // Gold
+  secondaryLight: '#E8CA6A', 
+  accent: '#D4AF37', // Gold
+  accentLight: '#FFF9E6',
+  background: '#FFF9E6', // Cream/Beige
+  surface: '#FFFFFF', // White cards
+  surfaceSubtle: '#F8F1DE', // Slightly darker cream
+  text: '#1A1A1A', // Rich Dark Brown/Black
+  textSecondary: '#666666',
+  textTertiary: '#999999',
+  border: '#EAE1D0', // Soft beige border
+  borderLight: '#F5ECDB',
+  borderGold: '#D4AF37',
   error: '#EF4444',
   errorLight: '#FEE2E2',
   success: '#10B981',
@@ -26,44 +26,44 @@ export const Colors = {
   white: '#FFFFFF',
   black: '#000000',
   glass: 'rgba(255, 255, 255, 0.90)',
-  skeleton: '#E2E8F0',
+  skeleton: '#EAE1D0',
 };
 
 export const Radii = {
-  sm: 5,
-  md: 5,
-  lg: 5,
-  xl: 5,
-  pill: 5,
+  sm: 8,
+  md: 12,
+  lg: 16,
+  xl: 24,
+  pill: 9999,
 };
 
 export const Shadows = {
   small: {
-    shadowColor: '#0F172A',
+    shadowColor: '#1A1A1A',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 6,
-    elevation: 3,
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    elevation: 2,
   },
   medium: {
-    shadowColor: '#0F172A',
+    shadowColor: '#1A1A1A',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.10,
-    shadowRadius: 12,
-    elevation: 5,
+    shadowOpacity: 0.08,
+    shadowRadius: 16,
+    elevation: 4,
   },
   large: {
-    shadowColor: '#0F172A',
+    shadowColor: '#1A1A1A',
     shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.15,
-    shadowRadius: 20,
+    shadowOpacity: 0.12,
+    shadowRadius: 24,
     elevation: 8,
   },
   goldGlow: {
-    shadowColor: '#D97706',
+    shadowColor: '#D4AF37',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.35,
-    shadowRadius: 10,
+    shadowOpacity: 0.25,
+    shadowRadius: 12,
     elevation: 6,
   }
 };

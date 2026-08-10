@@ -37,39 +37,6 @@ import * as RBAC from '../utils/rbac';
 
 const { width } = Dimensions.get('window');
 
-const StatCard = ({ title, value, subValue, icon: Icon, color, isLoading }: any) => (
-  <View style={[styles.statCard, Shadows.small]}>
-    <View style={styles.statHeader}>
-      <View style={[styles.iconBadge, { backgroundColor: color + '15' }]}>
-        <Icon size={18} color={color} strokeWidth={2} />
-      </View>
-      {subValue && (
-        <View style={styles.subBadge}>
-          <Text style={styles.subBadgeText}>{subValue}</Text>
-        </View>
-      )}
-    </View>
-    <Text style={styles.statTitle}>{title}</Text>
-    {isLoading ? (
-      <ActivityIndicator size="small" color={color} style={styles.loader} />
-    ) : (
-      <Text style={styles.statValue}>{value}</Text>
-    )}
-  </View>
-);
-
-const QuickAction = ({ title, icon: Icon, color, onPress }: any) => (
-  <TouchableOpacity 
-    style={[styles.actionCard, Shadows.small]} 
-    onPress={onPress}
-    activeOpacity={0.7}
-  >
-    <View style={[styles.actionIconContainer, { backgroundColor: color + '15' }]}>
-      <Icon size={20} color={color} strokeWidth={2} />
-    </View>
-    <Text style={styles.actionTitle} numberOfLines={1}>{title}</Text>
-  </TouchableOpacity>
-);
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const FULL_MONTH_NAMES = [
@@ -316,671 +283,313 @@ const HomeScreen = ({ navigation }: any) => {
       >
         {/* Custom Header Bar */}
         <View style={styles.header}>
-          <View style={styles.headerLeft}>
-            <View style={styles.logoBadge}>
-               <Image source={LOGO} style={styles.headerLogo} />
-            </View>
-            <View>
-              <Text style={styles.greeting}>Welcome back,</Text>
-              <Text style={styles.userName}>{user?.username || 'Manager'}</Text>
-            </View>
+          <View>
+            <Text style={styles.greeting}>GOOD MORNING</Text>
+            <Text style={styles.userName}>{user?.username || 'Alex Rivera'}</Text>
           </View>
-          <View style={styles.headerRight}>
-             <View style={styles.dateChip}>
-                <Clock size={12} color={Colors.textSecondary} />
-                <Text style={styles.dateText}>{today}</Text>
-             </View>
+          <View style={styles.logoBadge}>
+             <Image source={LOGO} style={styles.headerLogo} />
           </View>
         </View>
+        <Text style={styles.subGreeting}>Your logistics pipeline is running smoothly today with {displayActiveOrdersCount} active routes.</Text>
 
-        {/* Quick Actions (Placed First) */}
-        <Text style={[styles.sectionTitle, { marginTop: 4, marginBottom: 10 }]}>Quick Actions</Text>
-        <View style={[styles.actionsGrid, { marginBottom: 18 }]}>
-          {RBAC.hasPermission(user?.role, RBAC.Permissions.CREATE_ORDER) && (
-            <QuickAction
-              title="New Order"
-              icon={ShoppingBag}
-              color={Colors.primary}
-              onPress={() => navigation.navigate('Orders', { screen: 'NewOrder' })}
-            />
-          )}
-          {RBAC.hasPermission(user?.role, RBAC.Permissions.VIEW_BILLS_TAB) && (
-            <QuickAction
-              title="Create Bill"
-              icon={ArrowUpRight}
-              color={Colors.info}
-              onPress={() => navigation.navigate('Bills')}
-            />
-          )}
-          {RBAC.hasPermission(user?.role, RBAC.Permissions.MANAGE_EXPENSES) && (
-            <QuickAction
-              title="Add Expense"
-              icon={TrendingUp}
-              color={Colors.error}
-              onPress={() => navigation.navigate('MoreStack', { screen: 'Expenses' })}
-            />
-          )}
-          <QuickAction
-            title="Stock"
-            icon={Users}
-            color={Colors.secondary}
-            onPress={() => navigation.navigate('MoreStack', { screen: 'Stock' })}
-          />
-        </View>
-
-        {/* Hero Revenue Banner with Timeframe Filter */}
-        <LinearGradient
-          colors={['#0F172A', '#1E293B']}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={[styles.heroCard, Shadows.medium]}
-        >
-          {/* Timeframe Filter Selector */}
-          <View style={styles.timeframeRow}>
-            <TouchableOpacity 
-              style={[styles.timeframeChip, timeframe === 'today' && styles.timeframeChipActive]}
-              onPress={() => setTimeframe('today')}
-              activeOpacity={0.7}
-            >
-              <Text style={[styles.timeframeText, timeframe === 'today' && styles.timeframeTextActive]}>Today</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity 
-              style={[styles.timeframeChip, timeframe === 'month' && styles.timeframeChipActive]}
-              onPress={() => setTimeframe('month')}
-              activeOpacity={0.7}
-            >
-              <Text style={[styles.timeframeText, timeframe === 'month' && styles.timeframeTextActive]}>This Month</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity 
-              style={[styles.timeframeChip, timeframe === 'all' && styles.timeframeChipActive]}
-              onPress={() => setTimeframe('all')}
-              activeOpacity={0.7}
-            >
-              <Text style={[styles.timeframeText, timeframe === 'all' && styles.timeframeTextActive]}>All Time</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity 
-              style={[styles.timeframeChip, timeframe === 'custom' && styles.timeframeChipActive]}
-              onPress={() => setTimeframe('custom')}
-              activeOpacity={0.7}
-            >
-              <Text style={[styles.timeframeText, timeframe === 'custom' && styles.timeframeTextActive]}>Custom</Text>
-            </TouchableOpacity>
-          </View>
-
-          {timeframe === 'custom' && (
-            <View style={styles.monthFilterSection}>
-              <View style={styles.yearRow}>
-                <TouchableOpacity 
-                  onPress={() => setCustomYear(y => y - 1)}
-                  style={styles.yearBtn}
-                  activeOpacity={0.7}
-                >
-                  <ChevronLeft size={14} color={Colors.white} />
-                </TouchableOpacity>
-                <Text style={styles.yearLabel}>{customYear}</Text>
-                <TouchableOpacity 
-                  onPress={() => setCustomYear(y => y + 1)}
-                  style={styles.yearBtn}
-                  activeOpacity={0.7}
-                >
-                  <ChevronRight size={14} color={Colors.white} />
-                </TouchableOpacity>
+        <Text style={[styles.sectionTitle, { marginTop: 24, marginBottom: 12 }]}>Daily Overview</Text>
+        <View style={[styles.overviewCard, Shadows.medium]}>
+           <View style={styles.overviewTopRow}>
+              <View style={styles.overviewLogoWrapper}>
+                 <Image source={LOGO} style={styles.overviewMiniLogo} />
               </View>
-
-              <ScrollView 
-                horizontal 
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.monthScrollContent}
-              >
-                {MONTH_NAMES.map((m, idx) => {
-                  const mNum = idx + 1;
-                  const isSelected = customMonth === mNum;
-                  return (
-                    <TouchableOpacity
-                      key={m}
-                      onPress={() => setCustomMonth(mNum)}
-                      style={[styles.monthChip, isSelected && styles.monthChipActive]}
-                      activeOpacity={0.7}
-                    >
-                      <Text style={[styles.monthChipText, isSelected && styles.monthChipTextActive]}>
-                        {m}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </ScrollView>
-            </View>
-          )}
-
-          <View style={styles.heroTop}>
-            <View>
-              <Text style={styles.heroSubtitle}>
-                {RBAC.hasPermission(user?.role, RBAC.Permissions.VIEW_BILLS_TAB) ? activeHeroData.label : "OPERATIONS OVERVIEW"}
-              </Text>
-              <Text style={styles.heroTitle}>
-                {RBAC.hasPermission(user?.role, RBAC.Permissions.VIEW_BILLS_TAB) 
-                  ? `₹${Number(activeHeroData.totalAmount || 0).toLocaleString('en-IN')}`
-                  : "Tracking Live"}
-              </Text>
-            </View>
-            <View style={styles.trendBadge}>
-              <Activity size={12} color={Colors.success} />
-              <Text style={styles.trendText}>Live Update</Text>
-            </View>
-          </View>
-          
-          <View style={styles.heroDivider} />
-          
-          <View style={styles.heroBottom}>
-            <View style={styles.heroStatItem}>
-              <Text style={styles.heroStatLabel}>{activeHeroData.ordersLabel}</Text>
-              <Text style={styles.heroStatText}>{activeHeroData.ordersCount}</Text>
-            </View>
-            
-            {RBAC.hasPermission(user?.role, RBAC.Permissions.VIEW_BILLS_TAB) ? (
-              <>
-                <View style={styles.heroStatItem}>
-                  <Text style={styles.heroStatLabel}>Collected</Text>
-                  <Text style={styles.heroStatText}>₹{Number(activeHeroData.collected || 0).toLocaleString('en-IN')}</Text>
-                </View>
-                <View style={styles.heroStatItem}>
-                  <Text style={styles.heroStatLabel}>Pending</Text>
-                  <Text style={styles.heroStatText}>₹{Number(activeHeroData.pending || 0).toLocaleString('en-IN')}</Text>
-                </View>
-              </>
-            ) : (
-              <>
-                <View style={styles.heroStatItem}>
-                  <Text style={styles.heroStatLabel}>On Duty</Text>
-                  <Text style={styles.heroStatText}>{displayActiveOrdersCount}</Text>
-                </View>
-                <View style={styles.heroStatItem}>
-                  <Text style={styles.heroStatLabel}>Clients</Text>
-                  <Text style={styles.heroStatText}>{displayCustomersCount}</Text>
-                </View>
-              </>
-            )}
-          </View>
-        </LinearGradient>
-
-        {/* Overview Stats */}
-        <Text style={styles.sectionTitle}>Overview</Text>
-        <View style={styles.statsGrid}>
-          {RBAC.hasPermission(user?.role, RBAC.Permissions.MANAGE_CUSTOMERS) && (
-            <StatCard
-              title="Total Customers"
-              value={displayCustomersCount.toString()}
-              icon={Users}
-              color={Colors.info}
-              isLoading={false}
-            />
-          )}
-          
-          <StatCard
-            title={RBAC.hasPermission(user?.role, RBAC.Permissions.MANAGE_MENU_STOCK) ? "Menu Items" : "Delivery Staff"}
-            value={displayMenuItemsCount.toString()}
-            icon={ShoppingBag}
-            color={Colors.success}
-            isLoading={false}
-          />
-
-          {RBAC.hasPermission(user?.role, RBAC.Permissions.VIEW_BILLS_TAB) && (
-            <StatCard
-              title="Pending Bills"
-              value={`₹${(displayPendingBillsAmount / 1000).toFixed(1)}k`}
-              icon={Wallet}
-              color={Colors.error}
-              subValue="Unpaid invoices"
-              isLoading={false}
-            />
-          )}
-
-          <StatCard
-            title="Active Orders"
-            value={displayActiveOrdersCount.toString()}
-            icon={Activity}
-            color={Colors.warning}
-            subValue="In progress"
-            isLoading={false}
-          />
+              <View style={styles.trendBadge}>
+                 <Text style={styles.trendText}>+12.5%</Text>
+              </View>
+           </View>
+           <Text style={styles.overviewSubtitle}>REVENUE TODAY</Text>
+           <Text style={styles.overviewTitle}>₹{Number(activeHeroData.totalAmount || 0).toLocaleString('en-IN')}</Text>
+           
+           <View style={styles.chartPlaceholder}>
+              <View style={styles.chartLine} />
+           </View>
+           
+           <View style={styles.overviewBottomRow}>
+              <View style={styles.overviewStatItem}>
+                 <View style={styles.overviewStatIconWrapper}>
+                    <ShoppingBag size={14} color={Colors.primary} />
+                 </View>
+                 <View>
+                   <Text style={styles.overviewStatLabel}>Total Orders</Text>
+                   <Text style={styles.overviewStatValue}>{activeHeroData.ordersCount}</Text>
+                 </View>
+              </View>
+              
+              <View style={styles.overviewStatItem}>
+                 <View style={styles.overviewStatIconWrapperRed}>
+                    <Truck size={14} color={Colors.error} />
+                 </View>
+                 <View>
+                   <Text style={styles.overviewStatLabel}>Pending</Text>
+                   <Text style={styles.overviewStatValue}>{activeHeroData.pending}</Text>
+                 </View>
+              </View>
+           </View>
         </View>
 
-        {/* Recent Orders Section */}
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Recent Orders</Text>
-          <TouchableOpacity onPress={() => navigation.navigate('Orders')} activeOpacity={0.7}>
-            <Text style={styles.viewAll}>View All</Text>
-          </TouchableOpacity>
+        <Text style={[styles.sectionTitle, { marginTop: 24, marginBottom: 12 }]}>Quick Actions</Text>
+        <View style={styles.actionsGridNew}>
+           <TouchableOpacity 
+              style={[styles.actionCardNew, styles.actionCardPrimary, Shadows.goldGlow]} 
+              onPress={() => navigation.navigate('Orders', { screen: 'NewOrder' })}
+              activeOpacity={0.8}
+           >
+              <ShoppingBag size={24} color={Colors.white} />
+              <Text style={styles.actionTitlePrimary}>New Order</Text>
+           </TouchableOpacity>
+           
+           <TouchableOpacity 
+              style={[styles.actionCardNew, Shadows.small]} 
+              onPress={() => navigation.navigate('MoreStack', { screen: 'Expenses' })}
+              activeOpacity={0.8}
+           >
+              <Wallet size={24} color={Colors.textTertiary} />
+              <Text style={styles.actionTitleNew}>Expense</Text>
+           </TouchableOpacity>
+           
+           <TouchableOpacity 
+              style={[styles.actionCardNew, Shadows.small]} 
+              onPress={() => navigation.navigate('MoreStack', { screen: 'Customers' })}
+              activeOpacity={0.8}
+           >
+              <Users size={24} color={Colors.textTertiary} />
+              <Text style={styles.actionTitleNew}>Customer</Text>
+           </TouchableOpacity>
         </View>
 
-        {(displayRecentOrders && displayRecentOrders.length > 0) ? (
-          displayRecentOrders.map((order: any) => {
-            const statusConfig: any = {
-              'COMPLETED': { bg: Colors.successLight, text: Colors.success },
-              'DELIVERED': { bg: Colors.successLight, text: Colors.success },
-              'PENDING': { bg: Colors.warningLight, text: Colors.warning },
-              'QUOTATION': { bg: Colors.infoLight, text: Colors.info },
-              'IN PROGRESS': { bg: Colors.primaryLight, text: Colors.primaryDark },
-              'IN_PROGRESS': { bg: Colors.primaryLight, text: Colors.primaryDark },
-              'CANCELLED': { bg: Colors.errorLight, text: Colors.error },
-            };
-            const s = order.status?.toUpperCase() || 'PENDING';
-            const st = statusConfig[s] || { bg: Colors.surfaceSubtle, text: Colors.textSecondary };
-
-            return (
-              <TouchableOpacity
-                key={order.id || order._id || Math.random().toString()}
-                style={[styles.orderItem, Shadows.small]}
-                onPress={() => navigation.navigate('Orders', { screen: 'OrderDetail', params: { order } })}
-                activeOpacity={0.7}
-              >
-                <View style={styles.orderInfo}>
-                  <Text style={styles.customerName}>{order.customer?.name || 'Standard Order'}</Text>
-                  <Text style={styles.orderMeta}>
-                    {order.items?.length || 0} items · {order.address || 'Standard Delivery'}
-                  </Text>
-                </View>
-                <View style={styles.orderRight}>
-                  <Text style={styles.orderAmount}>₹{Number(order.totalAmount || 0).toLocaleString('en-IN')}</Text>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
-                    <View style={[styles.statusBadge, { backgroundColor: st.bg }]}>
-                      <Text style={[styles.statusText, { color: st.text }]}>{order.status || 'Pending'}</Text>
-                    </View>
-                    <TouchableOpacity
-                      onPress={(e) => {
-                        e.stopPropagation?.();
-                        navigation.navigate('Orders', { screen: 'NewOrder', params: { orderToEdit: order } });
-                      }}
-                      style={styles.editIconBtn}
-                      activeOpacity={0.7}
-                    >
-                      <Edit3 size={13} color={Colors.primaryDark} />
-                    </TouchableOpacity>
-                  </View>
-                </View>
-                <ChevronRight size={16} color={Colors.textTertiary} />
-              </TouchableOpacity>
-            );
-          })
-        ) : !loadingDashboard ? (
-          <View style={styles.emptyContainer}>
-            <ShoppingBag size={32} color={Colors.border} />
-            <Text style={styles.emptyText}>No recent orders recorded</Text>
-          </View>
-        ) : null}
+        <View style={[styles.insightCard, Shadows.medium]}>
+           <View style={styles.insightIconWrapper}>
+              <Activity size={20} color={Colors.secondary} />
+           </View>
+           <View style={styles.insightTextWrapper}>
+              <Text style={styles.insightTitle}>LOGIC INSIGHT</Text>
+              <Text style={styles.insightDesc}>Optimizing 3 routes could save 12% in fuel costs this week.</Text>
+           </View>
+        </View>
 
         <View style={{ height: 30 }} />
       </ScrollView>
     </SafeAreaView>
   );
-};
-
-const styles = StyleSheet.create({
+};const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Colors.background,
   },
   scrollContent: {
-    paddingHorizontal: 18,
-    paddingTop: 8,
+    paddingHorizontal: 20,
+    paddingTop: 10,
   },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 20,
-    marginTop: 52,
-  },
-  headerLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  logoBadge: {
-    width: 42,
-    height: 42,
-    borderRadius: Radii.md,
-    backgroundColor: Colors.white,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: Colors.border,
-    ...Shadows.small,
-  },
-  headerLogo: {
-    width: 28,
-    height: 28,
-    resizeMode: 'contain',
+    alignItems: 'flex-start',
+    marginTop: 40,
   },
   greeting: {
-    fontSize: 12,
-    color: Colors.textSecondary,
-    fontWeight: '500',
-  },
-  userName: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: Colors.text,
-    letterSpacing: -0.3,
-  },
-  headerRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  dateChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: Colors.white,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: Radii.pill,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  dateText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: Colors.textSecondary,
-  },
-  heroCard: {
-    borderRadius: Radii.xl,
-    padding: 18,
-    marginBottom: 24,
-  },
-  timeframeRow: {
-    flexDirection: 'row',
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    borderRadius: Radii.pill,
-    padding: 3,
-    marginBottom: 14,
-    gap: 4,
-  },
-  timeframeChip: {
-    flex: 1,
-    paddingVertical: 6,
-    alignItems: 'center',
-    borderRadius: Radii.pill,
-  },
-  timeframeChipActive: {
-    backgroundColor: Colors.white,
-  },
-  timeframeText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#94A3B8',
-  },
-  timeframeTextActive: {
-    color: '#0F172A',
-    fontWeight: '800',
-  },
-  monthFilterSection: {
-    marginBottom: 14,
-    paddingTop: 8,
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(255, 255, 255, 0.1)',
-  },
-  yearRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 8,
-    gap: 16,
-  },
-  yearBtn: {
-    padding: 4,
-    backgroundColor: 'rgba(255, 255, 255, 0.15)',
-    borderRadius: Radii.pill,
-  },
-  yearLabel: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: Colors.white,
-    letterSpacing: 0.5,
-  },
-  monthScrollContent: {
-    paddingHorizontal: 2,
-    gap: 6,
-  },
-  monthChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: Radii.pill,
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
-  },
-  monthChipActive: {
-    backgroundColor: Colors.white,
-  },
-  monthChipText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: 'rgba(255, 255, 255, 0.7)',
-  },
-  monthChipTextActive: {
-    color: '#0F172A',
-    fontWeight: '800',
-  },
-  heroTop: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-  },
-  heroSubtitle: {
     fontSize: 10,
     fontWeight: '800',
-    color: '#94A3B8',
-    letterSpacing: 0.8,
+    color: Colors.textSecondary,
+    letterSpacing: 1,
+    marginBottom: 2,
   },
-  heroTitle: {
-    fontSize: 26,
-    fontWeight: '900',
-    color: Colors.white,
-    marginTop: 4,
+  userName: {
+    fontSize: 20,
+    fontWeight: '800',
+    color: Colors.text,
     letterSpacing: -0.5,
   },
-  trendBadge: {
-    flexDirection: 'row',
+  subGreeting: {
+    fontSize: 13,
+    color: Colors.textSecondary,
+    marginTop: 8,
+    marginBottom: 20,
+  },
+  logoBadge: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: Colors.white,
+    justifyContent: 'center',
     alignItems: 'center',
-    gap: 4,
-    backgroundColor: 'rgba(34, 197, 94, 0.15)',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: Radii.pill,
+    borderWidth: 2,
+    borderColor: Colors.secondary,
+    ...Shadows.goldGlow,
   },
-  trendText: {
-    fontSize: 11,
-    color: Colors.success,
-    fontWeight: '700',
-  },
-  heroDivider: {
-    height: 1,
-    backgroundColor: 'rgba(226, 232, 240, 0.1)',
-    marginVertical: 14,
-  },
-  heroBottom: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-  },
-  heroStatItem: {},
-  heroStatLabel: {
-    fontSize: 11,
-    color: '#94A3B8',
-    fontWeight: '500',
-  },
-  heroStatText: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: Colors.white,
-    marginTop: 2,
-  },
-  sectionHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 12,
-    marginTop: 4,
+  headerLogo: {
+    width: 32,
+    height: 32,
+    resizeMode: 'contain',
   },
   sectionTitle: {
     fontSize: 15,
     fontWeight: '800',
     color: Colors.text,
     letterSpacing: -0.2,
-    marginBottom: 12,
   },
-  viewAll: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: Colors.primaryDark,
-  },
-  statsGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 12,
-    marginBottom: 24,
-  },
-  statCard: {
-    flex: 1,
-    minWidth: (width - 48) / 2,
+  overviewCard: {
     backgroundColor: Colors.white,
     borderRadius: Radii.xl,
-    padding: 14,
+    padding: 20,
     borderWidth: 1,
     borderColor: Colors.border,
   },
-  statHeader: {
+  overviewTopRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 10,
+    marginBottom: 16,
   },
-  iconBadge: {
+  overviewLogoWrapper: {
     width: 36,
     height: 36,
-    borderRadius: Radii.md,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  subBadge: {
+    borderRadius: 18,
     backgroundColor: Colors.surfaceSubtle,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: Radii.sm,
-  },
-  subBadgeText: {
-    fontSize: 9,
-    fontWeight: '600',
-    color: Colors.textSecondary,
-  },
-  statTitle: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: Colors.textSecondary,
-  },
-  statValue: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: Colors.text,
-    marginTop: 2,
-  },
-  loader: {
-    marginTop: 6,
-    alignSelf: 'flex-start',
-  },
-  actionsGrid: {
-    flexDirection: 'row',
-    gap: 12,
-    marginBottom: 24,
-  },
-  actionCard: {
-    flex: 1,
-    backgroundColor: Colors.white,
-    borderRadius: Radii.lg,
-    padding: 12,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  actionIconContainer: {
-    width: 40,
-    height: 40,
-    borderRadius: Radii.md,
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 8,
-  },
-  actionTitle: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: Colors.text,
-    textAlign: 'center',
-  },
-  orderItem: {
-    backgroundColor: Colors.white,
-    borderRadius: Radii.lg,
-    padding: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 10,
     borderWidth: 1,
     borderColor: Colors.border,
   },
-  orderInfo: {
-    flex: 1,
+  overviewMiniLogo: {
+    width: 20,
+    height: 20,
+    resizeMode: 'contain',
   },
-  customerName: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: Colors.text,
-    letterSpacing: -0.2,
-  },
-  orderMeta: {
-    fontSize: 12,
-    color: Colors.textSecondary,
-    marginTop: 2,
-  },
-  orderRight: {
-    alignItems: 'flex-end',
-    marginRight: 10,
-  },
-  orderAmount: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: Colors.text,
-  },
-  statusBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+  trendBadge: {
+    backgroundColor: Colors.secondaryLight + '40',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
     borderRadius: Radii.pill,
   },
-  statusText: {
+  trendText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: Colors.text,
+  },
+  overviewSubtitle: {
     fontSize: 10,
     fontWeight: '800',
+    color: Colors.textTertiary,
+    letterSpacing: 0.8,
   },
-  editIconBtn: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: Colors.primaryLight,
-    justifyContent: 'center',
-    alignItems: 'center',
+  overviewTitle: {
+    fontSize: 28,
+    fontWeight: '900',
+    color: Colors.primary,
+    letterSpacing: -0.5,
+    marginTop: 4,
   },
-  emptyContainer: {
-    padding: 30,
-    alignItems: 'center',
+  chartPlaceholder: {
+    height: 60,
+    marginTop: 10,
+    marginBottom: 10,
     justifyContent: 'center',
+  },
+  chartLine: {
+    height: 3,
+    backgroundColor: Colors.primary,
+    borderRadius: 2,
+    width: '100%',
+    opacity: 0.5,
+  },
+  overviewBottomRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    borderTopWidth: 1,
+    borderTopColor: Colors.borderLight,
+    paddingTop: 16,
+    marginTop: 10,
+  },
+  overviewStatItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  overviewStatIconWrapper: {
+    backgroundColor: Colors.secondaryLight + '30',
+    padding: 8,
+    borderRadius: Radii.md,
+  },
+  overviewStatIconWrapperRed: {
+    backgroundColor: Colors.errorLight + '50',
+    padding: 8,
+    borderRadius: Radii.md,
+  },
+  overviewStatLabel: {
+    fontSize: 11,
+    color: Colors.textSecondary,
+    fontWeight: '600',
+  },
+  overviewStatValue: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: Colors.text,
+  },
+  actionsGridNew: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  actionCardNew: {
+    flex: 1,
     backgroundColor: Colors.white,
-    borderRadius: Radii.xl,
+    borderRadius: Radii.lg,
+    paddingVertical: 16,
+    paddingHorizontal: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
     borderWidth: 1,
     borderColor: Colors.border,
+    gap: 8,
   },
-  emptyText: {
-    marginTop: 10,
+  actionCardPrimary: {
+    backgroundColor: Colors.primary,
+    borderColor: Colors.primaryDark,
+  },
+  actionTitleNew: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: Colors.text,
+  },
+  actionTitlePrimary: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: Colors.white,
+  },
+  insightCard: {
+    backgroundColor: Colors.text,
+    borderRadius: Radii.lg,
+    padding: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 24,
+    gap: 16,
+  },
+  insightIconWrapper: {
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    padding: 12,
+    borderRadius: Radii.md,
+  },
+  insightTextWrapper: {
+    flex: 1,
+  },
+  insightTitle: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: Colors.secondary,
+    letterSpacing: 1,
+    marginBottom: 4,
+  },
+  insightDesc: {
     fontSize: 13,
-    color: Colors.textTertiary,
-    fontWeight: '600',
+    color: Colors.white,
+    fontWeight: '500',
+    lineHeight: 18,
   },
 });
 

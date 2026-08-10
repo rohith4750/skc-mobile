@@ -28,7 +28,7 @@
         "foregroundImage": "./src/assets/adaptive-icon.png",
         "backgroundColor": "#0F172A"
       },
-      "package": "com.skccaterers.mobile",
+      "package": "com.skccaterers",
       "versionCode": 1,
       "edgeToEdgeEnabled": true,
       "predictiveBackGestureEnabled": false,
