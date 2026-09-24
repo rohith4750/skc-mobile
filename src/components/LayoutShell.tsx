@@ -157,7 +157,7 @@ const styles = StyleSheet.create({
     ...Shadows.small,
   },
   overlayArea: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     zIndex: 100,
   },
   overlay: {
