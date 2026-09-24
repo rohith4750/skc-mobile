@@ -11,7 +11,6 @@ import {
   TextInput,
   Alert,
   Linking,
-  ,
   Platform,
   StatusBar
 } from 'react-native';

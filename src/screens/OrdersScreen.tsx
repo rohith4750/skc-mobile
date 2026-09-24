@@ -12,7 +12,6 @@ import {
   ScrollView,
   Alert,
   Platform,
-  ,
   StatusBar
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';

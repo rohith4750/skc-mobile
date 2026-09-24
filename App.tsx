@@ -8,9 +8,26 @@ import { store } from './src/redux/store';
 import AppNavigator from './src/navigation';
 import { AuthProvider } from './src/services/AuthContext';
 import { ToastProvider } from './src/components/Toast';
+import { registerForPushNotificationsAsync } from './src/services/notificationService';
+import * as Notifications from 'expo-notifications';
 
 // App Setup
 export default function App() {
+  React.useEffect(() => {
+    // Request permission and fetch Expo Push Token
+    registerForPushNotificationsAsync();
+
+    // Listen to notification interactions
+    const responseSubscription = Notifications.addNotificationResponseReceivedListener(response => {
+      const data = response.notification.request.content.data;
+      console.log('User interacted with notification:', data);
+    });
+
+    return () => {
+      responseSubscription.remove();
+    };
+  }, []);
+
   return (
     <StoreProvider store={store}>
       <PaperProvider>

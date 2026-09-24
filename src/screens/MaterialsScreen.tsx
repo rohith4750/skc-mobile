@@ -10,7 +10,6 @@ import {
   SafeAreaView,
   TextInput,
   Alert,
-  ,
   Platform,
   StatusBar
 } from 'react-native';

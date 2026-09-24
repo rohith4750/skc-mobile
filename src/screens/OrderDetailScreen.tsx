@@ -9,7 +9,6 @@ import {
   StatusBar,
   ActivityIndicator,
   Alert,
-  ,
   Platform
 } from 'react-native';
 import { ArrowLeft, User, Phone, Calendar, Clock, Package, Share2, CheckCircle, Edit3, Trash2, DollarSign, TrendingDown, Plus } from 'lucide-react-native';

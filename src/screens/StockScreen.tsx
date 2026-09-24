@@ -10,7 +10,6 @@ import {
   Switch,
   TextInput,
   ScrollView,
-  ,
   Platform,
   StatusBar
 } from 'react-native';

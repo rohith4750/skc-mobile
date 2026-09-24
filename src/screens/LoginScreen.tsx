@@ -199,21 +199,21 @@ const LoginScreen = ({ navigation }: any) => {
 
                 <View style={styles.modalActions}>
                   <TouchableOpacity 
-                    style={[styles.modalBtn, styles.modalCancelBtn]} 
+                    style={styles.modalCancelBtn} 
                     onPress={() => setShowForgotModal(false)}
                     disabled={forgotLoading}
                   >
                     <Text style={styles.modalCancelText}>Cancel</Text>
                   </TouchableOpacity>
                   <TouchableOpacity 
-                    style={[styles.modalBtn, styles.modalConfirmBtn]} 
+                    style={styles.modalSubmitBtn} 
                     onPress={handleForgotPassword}
                     disabled={forgotLoading}
                   >
                     {forgotLoading ? (
                       <ActivityIndicator color={Colors.white} size="small" />
                     ) : (
-                      <Text style={styles.modalConfirmText}>Send Code</Text>
+                      <Text style={styles.modalSubmitText}>Send Code</Text>
                     )}
                   </TouchableOpacity>
                 </View>

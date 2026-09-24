@@ -11,7 +11,6 @@ import {
   Platform,
   ActivityIndicator,
   Alert,
-  ,
   StatusBar
 } from 'react-native';
 import { ArrowLeft, User, Phone, Mail, MapPin, Save } from 'lucide-react-native';

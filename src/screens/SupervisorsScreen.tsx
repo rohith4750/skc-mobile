@@ -48,7 +48,7 @@ const SupervisorsScreen = ({ navigation }: any) => {
   }, [supervisors, searchQuery]);
 
   const renderItem = ({ item }: { item: any }) => (
-    <View style={[styles.card, Shadows.small]}>
+    <View style={[styles.svCard, Shadows.small]}>
       <View style={styles.cardHeader}>
         <View style={styles.avatar}>
           <Text style={styles.avatarText}>
@@ -56,7 +56,7 @@ const SupervisorsScreen = ({ navigation }: any) => {
           </Text>
         </View>
         <View style={styles.headerInfo}>
-          <Text style={styles.name}>{item.name}</Text>
+          <Text style={styles.svName}>{item.name}</Text>
           <View style={[styles.statusBadge, { backgroundColor: item.isActive ? Colors.successLight : Colors.errorLight }]}>
             <Text style={[styles.statusText, { color: item.isActive ? Colors.success : Colors.textTertiary }]}>
               {item.isActive ? 'Active' : 'Inactive'}
@@ -65,22 +65,22 @@ const SupervisorsScreen = ({ navigation }: any) => {
         </View>
       </View>
 
-      <View style={styles.cardBody}>
+      <View style={styles.contactSection}>
         {item.phone && (
-          <View style={styles.infoRow}>
+          <View style={styles.contactRow}>
             <Phone size={14} color={Colors.textTertiary} />
-            <Text style={styles.infoText}>{item.phone}</Text>
+            <Text style={styles.contactText}>{item.phone}</Text>
           </View>
         )}
         {item.email && (
-          <View style={styles.infoRow}>
+          <View style={styles.contactRow}>
             <Mail size={14} color={Colors.textTertiary} />
-            <Text style={styles.infoText}>{item.email}</Text>
+            <Text style={styles.contactText}>{item.email}</Text>
           </View>
         )}
-        <View style={styles.infoRow}>
+        <View style={styles.contactRow}>
           <Building2 size={14} color={Colors.textTertiary} />
-          <Text style={styles.infoText}>
+          <Text style={styles.contactText}>
             {item.assignedEventsCount || 0} active assignments
           </Text>
         </View>
@@ -150,7 +150,7 @@ const SupervisorsScreen = ({ navigation }: any) => {
           ListEmptyComponent={
             <View style={styles.centerContainer}>
               <UserCheck size={48} color={Colors.border} />
-              <Text style={styles.emptyMsg}>No supervisors found</Text>
+              <Text style={styles.emptyText}>No supervisors found</Text>
             </View>
           }
         />
