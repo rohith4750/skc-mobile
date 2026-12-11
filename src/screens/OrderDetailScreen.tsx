@@ -34,6 +34,8 @@ import { useAuth } from '../services/AuthContext';
 import { hasPermission, Permissions } from '../utils/rbac';
 import { useToast } from '../components/Toast';
 import { shareOrderPdf } from '../utils/pdfSharing';
+import { getStallItemNames } from '../utils/stall-boards-html';
+import { StallBoardsPreview } from '../components/orders/StallBoardsPreview';
 import {
   Avatar,
   Button,
@@ -301,6 +303,9 @@ const OrderDetailScreen = ({ route, navigation }: any) => {
     [order, isQuotation]
   );
 
+  const [boardsPreviewOpen, setBoardsPreviewOpen] = useState(false);
+  const stallItemCount = useMemo(() => getStallItemNames(order).length, [order]);
+
   const handleDeletePress = useCallback(() => {
     Alert.alert('Delete order', `Delete Order #${shortId(order.id)}? Its bill and payment record will be removed too. This can't be undone.`, [
       { text: 'Cancel', style: 'cancel' },
@@ -546,7 +551,23 @@ const OrderDetailScreen = ({ route, navigation }: any) => {
         )}
 
         {/* ---------- Menu ---------- */}
-        <Text style={styles.overline}>Menu</Text>
+        <View style={styles.overlineRow}>
+          <Text style={[styles.overline, { marginTop: 0, marginBottom: 0, flex: 1 }]}>Menu</Text>
+          <Pressable
+            onPress={() =>
+              stallItemCount > 0
+                ? setBoardsPreviewOpen(true)
+                : showToast('No menu items on this order yet.', 'error')
+            }
+            hitSlop={10}
+            style={styles.linkBtn}
+            accessibilityRole="button"
+            accessibilityLabel="View menu boards"
+          >
+            <Store size={15} color={Colors.primary} strokeWidth={2.4} />
+            <Text style={styles.linkBtnText}>View menu boards</Text>
+          </Pressable>
+        </View>
         <Card style={styles.block}>
           {menuGroups.length === 0 ? (
             <Text style={styles.emptyLine}>No menu items on this order.</Text>
@@ -772,13 +793,31 @@ const OrderDetailScreen = ({ route, navigation }: any) => {
           caption="Sessions and dishes, without prices"
           onPress={() => runShare('menu')}
         />
+        {stallItemCount > 0 && (
+          <SheetOption
+            icon={Store}
+            tint={Colors.secondary}
+            bg={Colors.accentLight}
+            title="Menu boards"
+            caption={`${stallItemCount} board${stallItemCount === 1 ? '' : 's'} · 16 × 5.5 cm, English names`}
+            onPress={() => {
+              setShareSheetOpen(false);
+              afterSheetClose(() => setBoardsPreviewOpen(true));
+            }}
+          />
+        )}
       </BottomSheet>
+      <StallBoardsPreview
+        visible={boardsPreviewOpen}
+        order={order}
+        onClose={() => setBoardsPreviewOpen(false)}
+      />
     </View>
   );
 };
 
 /* ------------------------------------------------------------------ */
-/* Sub-components                                                      */
+/* Sub-components                                                     */
 /* ------------------------------------------------------------------ */
 
 const Fact = ({ icon: Icon, text, extra, muted }: { icon: any; text: string; extra?: string; muted?: boolean }) => (
