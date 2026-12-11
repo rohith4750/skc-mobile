@@ -799,7 +799,7 @@ const OrderDetailScreen = ({ route, navigation }: any) => {
             tint={Colors.secondary}
             bg={Colors.accentLight}
             title="Menu boards"
-            caption={`${stallItemCount} board${stallItemCount === 1 ? '' : 's'} · 16 × 5.5 cm, English names`}
+            caption={`${stallItemCount} board${stallItemCount === 1 ? '' : 's'} · 16 × 6.5 cm, English names`}
             onPress={() => {
               setShareSheetOpen(false);
               afterSheetClose(() => setBoardsPreviewOpen(true));

@@ -46,7 +46,7 @@ async function printAndSharePdf(
 }
 
 /**
- * Share the chosen menu boards (16 x 5.5 cm cards, English names) as a PDF on A4 or Legal paper.
+ * Share the chosen menu boards (16 x 6.5 cm cards, English names) as a PDF on A4 or Legal paper.
  * Returns false when there is nothing to print.
  */
 export async function shareStallBoardsPdf(names: string[], paper: PaperSize = 'a4'): Promise<boolean> {

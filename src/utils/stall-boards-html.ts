@@ -1,17 +1,17 @@
 /**
- * Printable menu boards: one 16 cm × 5.5 cm card per dish on the order, showing the SKC logo and the dish name in English. Five boards fit on
- * an A4 page, six on Legal.
+ * Printable menu boards: one 16 cm × 6.5 cm card per dish on the order, showing the SKC logo and the dish name in English. Four boards fit on
+ * an A4 page, five on Legal.
  */
 
 export const BOARD_WIDTH_CM = 16;
-export const BOARD_HEIGHT_CM = 5.5;
+export const BOARD_HEIGHT_CM = 6.5;
 
 export type PaperSize = 'a4' | 'legal';
 
 /** Page geometry per paper: size in mm, in points (for expo-print) and boards per page. */
 export const PAPERS: Record<PaperSize, { label: string; mmW: number; mmH: number; ptW: number; ptH: number; perPage: number; gapMm: number; padMm: number }> = {
-  a4: { label: 'A4', mmW: 210, mmH: 297, ptW: 595, ptH: 842, perPage: 5, gapMm: 3, padMm: 5 },
-  legal: { label: 'Legal', mmW: 216, mmH: 356, ptW: 612, ptH: 1008, perPage: 6, gapMm: 2.4, padMm: 3 },
+  a4: { label: 'A4', mmW: 210, mmH: 297, ptW: 595, ptH: 842, perPage: 4, gapMm: 5, padMm: 8 },
+  legal: { label: 'Legal', mmW: 216, mmH: 356, ptW: 612, ptH: 1008, perPage: 5, gapMm: 3.5, padMm: 6 },
 };
 
 const esc = (value: unknown) =>
@@ -54,7 +54,7 @@ const CORNER = (rot: number, pos: string) => `
 
 const boardHtml = (name: string) => {
   const len = name.length;
-  const fontSize = len <= 12 ? 11.5 : len <= 18 ? 9.5 : len <= 26 ? 7.5 : 6; // mm
+  const fontSize = len <= 12 ? 12 : len <= 18 ? 10 : len <= 26 ? 8 : 6.5; // mm
   return `
   <div class="board">
     <div class="frame-gold"><div class="frame-maroon"><div class="frame-thin">
@@ -110,14 +110,14 @@ export function buildStallBoardsHtml(
     .frame-maroon { width: 100%; height: 100%; border: 0.9mm solid #5e1a1a; border-radius: 3mm; padding: 0.9mm; }
     .frame-thin { position: relative; width: 100%; height: 100%; border: 0.3mm solid #c9953a; border-radius: 2mm; display: flex; align-items: center; }
     .corner { position: absolute; width: 6mm; height: 6mm; }
-    .logo-col { flex: 0 0 52mm; display: flex; align-items: center; justify-content: center; }
-    .logo { width: 44mm; height: 44mm; display: block; background: url("${logoSrc}") center / contain no-repeat; }
+    .logo-col { flex: 0 0 56mm; display: flex; align-items: center; justify-content: center; }
+    .logo { width: 50mm; height: 50mm; display: block; background: url("${logoSrc}") center / contain no-repeat; }
     .vline { position: relative; flex: 0 0 0.3mm; height: 70%; background: #c9953a; }
     .vdot { position: absolute; left: -0.8mm; top: 50%; width: 2mm; height: 2mm; margin-top: -1mm; background: #7a1f1f; transform: rotate(45deg); }
     .title-col { flex: 1; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 4mm; position: relative; }
     .title { font-weight: 700; color: #6b1a1a; text-align: center; line-height: 1.1; letter-spacing: 0.3mm; max-width: 100%; word-break: break-word; }
     .rule { position: absolute; left: 0; right: 0; display: flex; align-items: center; justify-content: center; gap: 2mm; }
-    .rule.top { top: 8mm; } .rule.bottom { bottom: 8mm; }
+    .rule.top { top: 9.5mm; } .rule.bottom { bottom: 9.5mm; }
     .rule i { display: block; width: 13mm; height: 0.25mm; background: #c9953a; }
     .rule b { display: block; width: 1.4mm; height: 1.4mm; background: #7a1f1f; transform: rotate(45deg); }
     .rule b.ring { width: 2.4mm; height: 2.4mm; border: 0.3mm solid #c9953a; border-radius: 50%; background: transparent; transform: none; }
