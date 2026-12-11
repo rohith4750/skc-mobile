@@ -4,17 +4,40 @@ import {
   View,
   Text,
   TextInput,
-  TouchableOpacity,
   KeyboardAvoidingView,
   Platform,
-  ActivityIndicator,
-  SafeAreaView,
   Image,
+  ScrollView,
+  Pressable,
+  Modal,
 } from 'react-native';
-import { User, Lock, ArrowRight, ShieldCheck, Eye, EyeOff } from 'lucide-react-native';
-import { Colors, Shadows, Radii } from '../theme/colors';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
+import { User, Lock, Eye, EyeOff, Mail, AlertCircle, ArrowRight } from 'lucide-react-native';
+import { Colors, Gradients, Radii, Shadows } from '../theme/colors';
 import { useAuth } from '../services/AuthContext';
 import { useToast } from '../components/Toast';
+import { Button } from '../components/ui';
+
+const Field = ({ icon: Icon, label, right, ...inputProps }: any) => {
+  const [focused, setFocused] = useState(false);
+  return (
+    <View style={styles.fieldGroup}>
+      <Text style={styles.label}>{label}</Text>
+      <View style={[styles.inputContainer, focused && styles.inputFocused]}>
+        <Icon size={18} color={focused ? Colors.primary : Colors.textTertiary} strokeWidth={2.1} />
+        <TextInput
+          style={styles.input}
+          placeholderTextColor={Colors.textTertiary}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          {...inputProps}
+        />
+        {right}
+      </View>
+    </View>
+  );
+};
 
 const LoginScreen = ({ navigation }: any) => {
   const { showToast } = useToast();
@@ -83,361 +106,193 @@ const LoginScreen = ({ navigation }: any) => {
     }
   };
 
+  const insets = useSafeAreaInsets();
+
   return (
-    <SafeAreaView style={styles.container}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={styles.keyboardView}
-      >
-        <View style={styles.contentContainer}>
-          {/* Header & Logo */}
-          <View style={styles.header}>
-            <View style={styles.logoContainer}>
-               <Image 
-                  source={require('../assets/icon.png')}
-                  style={styles.logo}
-                  resizeMode="cover"
-               />
+    <View style={styles.container}>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
+        <ScrollView bounces={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1 }}>
+          {/* Brand hero */}
+          <LinearGradient colors={Gradients.brand} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[styles.hero, { paddingTop: insets.top + 40 }]}>
+            <View style={styles.decorA} />
+            <View style={styles.decorB} />
+            <View style={styles.logoRing}>
+              <Image source={require('../assets/icon.png')} style={styles.logo} resizeMode="cover" />
             </View>
-            <Text style={styles.brandTitle}>SKC</Text>
-            <Text style={styles.brandSubtitle}>HERITAGE CULINARY SYSTEM</Text>
-          </View>
+            <Text style={styles.brandTitle}>SKC Caterers</Text>
+            <Text style={styles.brandSubtitle}>Orders, billing & delivery — in one place</Text>
+          </LinearGradient>
 
-          {/* Login Card */}
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>Welcome Back</Text>
-            <Text style={styles.cardSub}>Sign in to your management console</Text>
+          {/* Form sheet */}
+          <View style={[styles.sheet, { paddingBottom: insets.bottom + 24 }]}>
+            <Text style={styles.cardTitle}>Welcome back</Text>
+            <Text style={styles.cardSub}>Sign in to manage your catering business</Text>
 
-            {error ? (
+            {!!error && (
               <View style={styles.errorBanner}>
+                <AlertCircle size={16} color={Colors.error} />
                 <Text style={styles.errorText}>{error}</Text>
               </View>
-            ) : null}
+            )}
 
-            <View style={styles.fieldGroup}>
-              <Text style={styles.label}>Username</Text>
-              <View style={styles.inputContainer}>
-                <User size={18} color={Colors.textTertiary} style={styles.inputIcon} />
-                <TextInput
-                  style={styles.input}
-                  placeholder="Enter username"
-                  value={username}
-                  onChangeText={setUsername}
-                  autoCapitalize="none"
-                  placeholderTextColor={Colors.textTertiary}
-                />
-              </View>
-            </View>
+            <Field
+              icon={User}
+              label="Username"
+              placeholder="Enter your username"
+              value={username}
+              onChangeText={setUsername}
+              autoCapitalize="none"
+              autoCorrect={false}
+              returnKeyType="next"
+            />
 
-            <View style={styles.fieldGroup}>
-              <View style={styles.labelRow}>
-                <Text style={styles.label}>Password</Text>
-                <TouchableOpacity 
-                  onPress={() => setShowForgotModal(true)}
-                  activeOpacity={0.7}
-                >
-                  <Text style={styles.forgotLinkText}>Forgot?</Text>
-                </TouchableOpacity>
-              </View>
-              <View style={styles.inputContainer}>
-                <Lock size={18} color={Colors.textTertiary} style={styles.inputIcon} />
-                <TextInput
-                  style={styles.input}
-                  placeholder="Enter password"
-                  value={password}
-                  onChangeText={setPassword}
-                  secureTextEntry={!showPassword}
-                  placeholderTextColor={Colors.textTertiary}
-                />
-                <TouchableOpacity
-                  onPress={() => setShowPassword(!showPassword)}
-                  style={styles.eyeBtn}
-                  activeOpacity={0.7}
-                >
-                  {showPassword ? (
-                    <EyeOff size={18} color={Colors.primaryDark} />
-                  ) : (
-                    <Eye size={18} color={Colors.textTertiary} />
-                  )}
-                </TouchableOpacity>
-              </View>
-            </View>
+            <Field
+              icon={Lock}
+              label="Password"
+              placeholder="Enter your password"
+              value={password}
+              onChangeText={setPassword}
+              secureTextEntry={!showPassword}
+              returnKeyType="go"
+              onSubmitEditing={handleLogin}
+              right={
+                <Pressable onPress={() => setShowPassword(!showPassword)} hitSlop={10} accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}>
+                  {showPassword ? <EyeOff size={18} color={Colors.primary} /> : <Eye size={18} color={Colors.textTertiary} />}
+                </Pressable>
+              }
+            />
 
-            <TouchableOpacity
-              style={[styles.loginButton, loading && styles.loginButtonDisabled]}
-              onPress={handleLogin}
-              disabled={loading}
-              activeOpacity={0.8}
-            >
-              {loading ? (
-                <ActivityIndicator color={Colors.white} size="small" />
-              ) : (
-                <>
-                  <ShieldCheck size={18} color={Colors.white} />
-                  <Text style={styles.loginButtonText}>Secure Login</Text>
-                </>
-              )}
-            </TouchableOpacity>
+            <Pressable onPress={() => setShowForgotModal(true)} hitSlop={8} style={styles.forgotLink}>
+              <Text style={styles.forgotLinkText}>Forgot password?</Text>
+            </Pressable>
+
+            <Button title="Sign in" icon={ArrowRight} onPress={handleLogin} loading={loading} style={{ marginTop: 8 }} />
+
+            <Pressable onPress={() => navigation.navigate('PinLogin')} hitSlop={8} style={styles.pinLink}>
+              <Text style={styles.forgotLinkText}>Sign in with PIN instead</Text>
+            </Pressable>
+
+            <Text style={styles.footerNote}>Secured access for SKC staff only</Text>
           </View>
-
-          {/* Modal */}
-          {showForgotModal && (
-            <View style={styles.modalOverlay}>
-              <View style={styles.modalContent}>
-                <Text style={styles.modalTitle}>Reset Password</Text>
-                <Text style={styles.modalSub}>Enter your registered Gmail to receive a 6-digit verification code</Text>
-                
-                <TextInput
-                  style={styles.modalInput}
-                  placeholder="name@example.com"
-                  value={forgotEmail}
-                  onChangeText={setForgotEmail}
-                  keyboardType="email-address"
-                  autoCapitalize="none"
-                  placeholderTextColor={Colors.textTertiary}
-                />
-
-                <View style={styles.modalActions}>
-                  <TouchableOpacity 
-                    style={styles.modalCancelBtn} 
-                    onPress={() => setShowForgotModal(false)}
-                    disabled={forgotLoading}
-                  >
-                    <Text style={styles.modalCancelText}>Cancel</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity 
-                    style={styles.modalSubmitBtn} 
-                    onPress={handleForgotPassword}
-                    disabled={forgotLoading}
-                  >
-                    {forgotLoading ? (
-                      <ActivityIndicator color={Colors.white} size="small" />
-                    ) : (
-                      <Text style={styles.modalSubmitText}>Send Code</Text>
-                    )}
-                  </TouchableOpacity>
-                </View>
-              </View>
-            </View>
-          )}
-        </View>
+        </ScrollView>
       </KeyboardAvoidingView>
-    </SafeAreaView>
+
+      {/* Forgot password sheet */}
+      <Modal visible={showForgotModal} transparent animationType="slide" onRequestClose={() => setShowForgotModal(false)} statusBarTranslucent>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
+          <Pressable style={styles.backdrop} onPress={() => !forgotLoading && setShowForgotModal(false)} />
+          <View style={[styles.modalSheet, { paddingBottom: insets.bottom + 20 }]}>
+            <View style={styles.sheetHandle} />
+            <Text style={styles.modalTitle}>Reset password</Text>
+            <Text style={styles.modalSub}>Enter your registered email and we'll send you a 6-digit verification code.</Text>
+
+            <Field
+              icon={Mail}
+              label="Email"
+              placeholder="name@example.com"
+              value={forgotEmail}
+              onChangeText={setForgotEmail}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
+
+            <View style={styles.modalActions}>
+              <Button title="Cancel" variant="secondary" onPress={() => setShowForgotModal(false)} disabled={forgotLoading} style={{ flex: 1 }} />
+              <Button title="Send code" onPress={handleForgotPassword} loading={forgotLoading} style={{ flex: 1.4 }} />
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
-  keyboardView: {
-    flex: 1,
-  },
-  contentContainer: {
-    flex: 1,
-    justifyContent: 'center',
+  container: { flex: 1, backgroundColor: Colors.primaryDark },
+
+  hero: {
+    alignItems: 'center',
     paddingHorizontal: 24,
-  },
-  header: {
-    alignItems: 'center',
-    marginBottom: 32,
-  },
-  logoContainer: {
-    width: 90,
-    height: 90,
-    borderRadius: 45,
-    backgroundColor: Colors.black,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 12,
-    borderWidth: 5,
-    borderColor: Colors.secondary,
+    paddingBottom: 56,
     overflow: 'hidden',
-    ...Shadows.goldGlow,
   },
-  logo: {
-    width: '100%',
-    height: '100%',
-  },
-  brandTitle: {
-    fontSize: 28,
-    fontWeight: '800',
-    color: Colors.primary,
-    letterSpacing: 1,
-    marginBottom: 4,
-  },
-  brandSubtitle: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: Colors.secondary,
-    letterSpacing: 1.5,
-  },
-  card: {
+  decorA: { position: 'absolute', width: 260, height: 260, borderRadius: 130, backgroundColor: 'rgba(255,255,255,0.06)', top: -80, right: -90 },
+  decorB: { position: 'absolute', width: 180, height: 180, borderRadius: 90, backgroundColor: 'rgba(201,151,43,0.18)', bottom: -60, left: -50 },
+  logoRing: {
+    width: 104,
+    height: 104,
+    borderRadius: 52,
     backgroundColor: Colors.white,
-    borderRadius: Radii.xl,
-    padding: 24,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    ...Shadows.medium,
-  },
-  cardTitle: {
-    fontSize: 22,
-    fontWeight: '800',
-    color: Colors.primary,
-    letterSpacing: -0.3,
-  },
-  cardSub: {
-    fontSize: 13,
-    color: Colors.textSecondary,
-    marginTop: 2,
-    marginBottom: 20,
-  },
-  errorBanner: {
-    backgroundColor: Colors.errorLight,
-    borderRadius: Radii.md,
-    padding: 10,
-    marginBottom: 16,
-    borderWidth: 1,
-    borderColor: Colors.error + '20',
-  },
-  errorText: {
-    color: Colors.error,
-    fontSize: 13,
-    fontWeight: '600',
-    textAlign: 'center',
-  },
-  fieldGroup: {
-    marginBottom: 16,
-  },
-  labelRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+    borderWidth: 3,
+    borderColor: Colors.secondary,
     alignItems: 'center',
-    marginBottom: 6,
+    justifyContent: 'center',
+    overflow: 'hidden',
+    ...Shadows.large,
   },
-  label: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: Colors.text,
-    marginBottom: 6,
+  logo: { width: '100%', height: '100%' },
+  brandTitle: { marginTop: 18, fontSize: 28, fontWeight: '800', color: Colors.white, letterSpacing: -0.6 },
+  brandSubtitle: { marginTop: 6, fontSize: 14, color: 'rgba(255,255,255,0.78)', textAlign: 'center' },
+
+  sheet: {
+    flex: 1,
+    backgroundColor: Colors.surface,
+    borderTopLeftRadius: 32,
+    borderTopRightRadius: 32,
+    marginTop: -28,
+    paddingHorizontal: 24,
+    paddingTop: 32,
   },
-  forgotLinkText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Colors.primaryDark,
+  cardTitle: { fontSize: 26, fontWeight: '800', color: Colors.text, letterSpacing: -0.6 },
+  cardSub: { fontSize: 14.5, color: Colors.textSecondary, marginTop: 6, marginBottom: 24 },
+
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: Colors.errorLight,
+    padding: 12,
+    borderRadius: Radii.md,
+    marginBottom: 16,
   },
+  errorText: { flex: 1, color: Colors.error, fontSize: 13.5, fontWeight: '600' },
+
+  fieldGroup: { marginBottom: 16 },
+  label: { fontSize: 13, fontWeight: '700', color: Colors.text, marginBottom: 8 },
   inputContainer: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 10,
+    height: 54,
+    paddingHorizontal: 16,
+    borderRadius: Radii.lg,
     backgroundColor: Colors.surfaceSubtle,
-    borderRadius: Radii.md,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    paddingHorizontal: 12,
+    borderWidth: 1.5,
+    borderColor: Colors.surfaceSubtle,
   },
-  inputIcon: {
-    marginRight: 10,
+  inputFocused: { backgroundColor: Colors.white, borderColor: Colors.primary },
+  input: { flex: 1, fontSize: 15.5, color: Colors.text, paddingVertical: 0 },
+
+  pinLink: { alignSelf: 'center', marginTop: 20 },
+
+  forgotLink: { alignSelf: 'flex-end', marginTop: -4, marginBottom: 16 },
+  forgotLinkText: { fontSize: 13.5, fontWeight: '700', color: Colors.primary },
+
+  footerNote: { textAlign: 'center', fontSize: 12, color: Colors.textTertiary, marginTop: 24 },
+
+  backdrop: { flex: 1, backgroundColor: Colors.overlay },
+  modalSheet: {
+    backgroundColor: Colors.surface,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    paddingHorizontal: 24,
+    paddingTop: 10,
   },
-  input: {
-    flex: 1,
-    paddingVertical: 12,
-    fontSize: 15,
-    color: Colors.text,
-  },
-  eyeBtn: {
-    padding: 6,
-  },
-  loginButton: {
-    flexDirection: 'row',
-    backgroundColor: Colors.primary,
-    borderRadius: Radii.md,
-    paddingVertical: 14,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginTop: 8,
-    gap: 8,
-    ...Shadows.small,
-  },
-  loginButtonDisabled: {
-    opacity: 0.6,
-  },
-  loginButtonText: {
-    color: Colors.white,
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  modalOverlay: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(15, 23, 42, 0.5)',
-    justifyContent: 'center',
-    padding: 20,
-    zIndex: 1000,
-  },
-  modalContent: {
-    backgroundColor: Colors.white,
-    borderRadius: Radii.xl,
-    padding: 24,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    ...Shadows.large,
-  },
-  modalTitle: {
-    fontSize: 20,
-    fontWeight: '700',
-    color: Colors.text,
-  },
-  modalSub: {
-    fontSize: 13,
-    color: Colors.textSecondary,
-    marginTop: 4,
-    marginBottom: 16,
-    lineHeight: 18,
-  },
-  modalInput: {
-    backgroundColor: Colors.background,
-    borderRadius: Radii.md,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    fontSize: 14,
-    color: Colors.text,
-    marginBottom: 20,
-  },
-  modalActions: {
-    flexDirection: 'row',
-    gap: 12,
-  },
-  modalCancelBtn: {
-    flex: 1,
-    paddingVertical: 12,
-    borderRadius: Radii.md,
-    backgroundColor: Colors.background,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  modalCancelText: {
-    color: Colors.textSecondary,
-    fontWeight: '600',
-    fontSize: 14,
-  },
-  modalSubmitBtn: {
-    flex: 1,
-    paddingVertical: 12,
-    borderRadius: Radii.md,
-    backgroundColor: Colors.primary,
-    justifyContent: 'center',
-    alignItems: 'center',
-    ...Shadows.small,
-  },
-  modalSubmitText: {
-    color: Colors.white,
-    fontWeight: '700',
-    fontSize: 14,
-  },
+  sheetHandle: { alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: Colors.border, marginBottom: 18 },
+  modalTitle: { fontSize: 21, fontWeight: '800', color: Colors.text, letterSpacing: -0.4 },
+  modalSub: { fontSize: 14, color: Colors.textSecondary, marginTop: 6, marginBottom: 20, lineHeight: 20 },
+  modalActions: { flexDirection: 'row', gap: 12, marginTop: 8 },
 });
 
 export default LoginScreen;

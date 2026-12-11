@@ -1,596 +1,612 @@
 import React, { useState, useMemo } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  TouchableOpacity,
-  Dimensions,
-  ActivityIndicator,
-  RefreshControl,
-  Image,
-  Platform
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-const LOGO = require('../assets/icon.png');
+import { View, Text, StyleSheet, ScrollView, RefreshControl, Image, Pressable } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
 import {
   Users,
-  ShoppingBag,
-  TrendingUp,
-  Clock,
-  ChevronRight,
-  ChevronLeft,
-  ArrowUpRight,
+  Plus,
   Wallet,
-  Activity,
   Truck,
-  Edit3
+  ChevronLeft,
+  ChevronRight,
+  ClipboardList,
+  UtensilsCrossed,
+  IndianRupee,
+  CalendarDays,
+  MapPin,
+  Flame,
+  Receipt,
+  Bell,
+  ChefHat,
+  ChartColumn,
+  Milk,
 } from 'lucide-react-native';
-import { LinearGradient } from 'expo-linear-gradient';
-import { Colors, Shadows, Radii } from '../theme/colors';
+import { useGetAlertsQuery } from '../services/teamApi';
+import { Colors, Gradients, Radii, Shadows, Spacing, Typography } from '../theme/colors';
 import { useGetMobileDashboardQuery } from '../services/dashboardApi';
 import { useGetOrdersQuery } from '../services/orderApi';
 import { useGetCustomersQuery } from '../services/customerApi';
 import { useGetMenuQuery } from '../services/menuApi';
 import { useAuth } from '../services/AuthContext';
-import * as RBAC from '../utils/rbac';
+import { hasPermission, Permissions } from '../utils/rbac';
+import {
+  Avatar,
+  Card,
+  EmptyState,
+  PressableScale,
+  SectionHeader,
+  Skeleton,
+  StatusBadge,
+  formatINR,
+  formatINRCompact,
+  formatShortDate,
+} from '../components/ui';
 
-const { width } = Dimensions.get('window');
+const LOGO = require('../assets/icon.png');
 
-
-const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const FULL_MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December'
+  'July', 'August', 'September', 'October', 'November', 'December',
 ];
 
+type Timeframe = 'today' | 'month' | 'all' | 'custom';
+const TIMEFRAMES: { key: Timeframe; label: string }[] = [
+  { key: 'today', label: 'Today' },
+  { key: 'month', label: 'This month' },
+  { key: 'custom', label: 'Pick month' },
+  { key: 'all', label: 'All time' },
+];
+
+const isCancelled = (o: any) => (o.status || '').toLowerCase() === 'cancelled';
+const orderDate = (o: any) => {
+  const v = o.eventDate || o.createdAt;
+  if (!v) return null;
+  const d = new Date(v);
+  return isNaN(d.getTime()) ? null : d;
+};
+
+/** Sum totals / advance / remaining for a list of orders. */
+const summarize = (orders: any[]) =>
+  orders.reduce(
+    (acc, o) => {
+      const total = Number(o.totalAmount || 0);
+      const advance = Number(o.advancePaid || 0);
+      const remaining = Number(o.remainingAmount ?? Math.max(0, total - advance));
+      acc.totalAmount += total;
+      acc.collected += advance;
+      acc.pending += remaining;
+      acc.count += 1;
+      return acc;
+    },
+    { totalAmount: 0, collected: 0, pending: 0, count: 0 }
+  );
+
+const greeting = () => {
+  const h = new Date().getHours();
+  if (h < 12) return 'Good morning';
+  if (h < 17) return 'Good afternoon';
+  return 'Good evening';
+};
+
 const HomeScreen = ({ navigation }: any) => {
+  const insets = useSafeAreaInsets();
   const { user } = useAuth();
-  const [timeframe, setTimeframe] = useState<'today' | 'month' | 'all' | 'custom'>('today');
+  const [timeframe, setTimeframe] = useState<Timeframe>('today');
   const [customMonth, setCustomMonth] = useState<number>(new Date().getMonth() + 1);
   const [customYear, setCustomYear] = useState<number>(new Date().getFullYear());
 
-  const { 
-    data: dashboardData, 
-    isLoading: loadingDashboard, 
-    isFetching: fetchingDashboard, 
-    refetch: refetchDashboard 
-  } = useGetMobileDashboardQuery(undefined, {
-    refetchOnMountOrArgChange: true
-  });
+  const canSeeMoney = hasPermission(user?.role, Permissions.VIEW_DASHBOARD_STATS);
+  const canViewOrders = hasPermission(user?.role, Permissions.VIEW_ORDERS_TAB);
+  const canCreateOrder = hasPermission(user?.role, Permissions.CREATE_ORDER);
 
-  const { data: allOrders = [], refetch: refetchOrders } = useGetOrdersQuery(undefined, {
-    refetchOnMountOrArgChange: true
+  const { data: dashboardData, isLoading: loadingDashboard, isFetching, refetch: refetchDashboard } =
+    useGetMobileDashboardQuery(undefined, { refetchOnMountOrArgChange: true });
+  const { data: allOrders = [], isLoading: loadingOrders, refetch: refetchOrders } =
+    useGetOrdersQuery(undefined, { refetchOnMountOrArgChange: true });
+  const { data: customersList = [], refetch: refetchCustomers } =
+    useGetCustomersQuery(undefined, { refetchOnMountOrArgChange: true });
+  const { data: menuList = [], refetch: refetchMenu } =
+    useGetMenuQuery(undefined, { refetchOnMountOrArgChange: true });
+
+  const canViewAlerts = hasPermission(user?.role, Permissions.VIEW_ALERTS);
+  const canViewCalendar = hasPermission(user?.role, Permissions.VIEW_EVENT_CALENDAR);
+  const { data: alertsData, refetch: refetchAlerts } = useGetAlertsQuery(undefined, {
+    skip: !canViewAlerts,
+    pollingInterval: 5 * 60 * 1000,
   });
-  const { data: customersList = [], refetch: refetchCustomers } = useGetCustomersQuery(undefined, {
-    refetchOnMountOrArgChange: true
-  });
-  const { data: menuList = [], refetch: refetchMenu } = useGetMenuQuery(undefined, {
-    refetchOnMountOrArgChange: true
-  });
+  // Badge shows only urgent alerts (critical + high) so it stays meaningful
+  const urgentAlerts = (alertsData?.summary?.critical || 0) + (alertsData?.summary?.high || 0);
 
   const onRefresh = () => {
     refetchDashboard();
     refetchOrders();
     refetchCustomers();
     refetchMenu();
+    if (canViewAlerts) refetchAlerts();
   };
 
   const stats = (dashboardData as any)?.data?.overview || (dashboardData as any)?.overview;
   const rawRecentOrders = (dashboardData as any)?.data?.recentOrders || (dashboardData as any)?.recentOrders;
-  const displayRecentOrders = (rawRecentOrders && rawRecentOrders.length > 0) ? rawRecentOrders : allOrders.slice(0, 5);
+  const recentOrders: any[] = (rawRecentOrders && rawRecentOrders.length > 0 ? rawRecentOrders : allOrders).slice(0, 5);
 
-  const today = new Date().toLocaleDateString('en-US', {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric'
-  });
+  const activeOrders = useMemo(() => allOrders.filter((o: any) => !isCancelled(o)), [allOrders]);
 
-  // Today-level calculations from allOrders
   const todayStats = useMemo(() => {
-    const todayStr = new Date().toISOString().split('T')[0];
-    const todayOrdersList = allOrders.filter((o: any) => {
-      if ((o.status || '').toLowerCase() === 'cancelled') return false;
-      const dateVal = o.eventDate || o.createdAt;
-      if (!dateVal) return false;
-      const dStr = new Date(dateVal).toISOString().split('T')[0];
-      return dStr === todayStr;
-    });
+    const todayStr = new Date().toDateString();
+    return summarize(activeOrders.filter((o: any) => orderDate(o)?.toDateString() === todayStr));
+  }, [activeOrders]);
 
-    let totalAmount = 0;
-    let collected = 0;
-    let pending = 0;
-
-    todayOrdersList.forEach((o: any) => {
-      const total = Number(o.totalAmount || 0);
-      const advance = Number(o.advancePaid || 0);
-      const remaining = Number(o.remainingAmount || Math.max(0, total - advance));
-
-      totalAmount += total;
-      collected += advance;
-      pending += remaining;
-    });
-
-    return {
-      totalAmount,
-      collected,
-      pending,
-      count: todayOrdersList.length,
-    };
-  }, [allOrders]);
-
-  // Month-level calculations
   const monthStats = useMemo(() => {
     const now = new Date();
-    const currentMonth = now.getMonth();
-    const currentYear = now.getFullYear();
+    return summarize(
+      activeOrders.filter((o: any) => {
+        const d = orderDate(o);
+        return d && d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
+      })
+    );
+  }, [activeOrders]);
 
-    const currentMonthOrders = allOrders.filter((o: any) => {
-      if ((o.status || '').toLowerCase() === 'cancelled') return false;
-      const dateVal = o.eventDate || o.createdAt;
-      if (!dateVal) return false;
-      const d = new Date(dateVal);
-      return d.getMonth() === currentMonth && d.getFullYear() === currentYear;
-    });
+  const allTimeStats = useMemo(() => summarize(activeOrders), [activeOrders]);
 
-    let monthTotalAmount = 0;
-    let monthCollected = 0;
-    let monthPending = 0;
+  const customStats = useMemo(
+    () =>
+      summarize(
+        activeOrders.filter((o: any) => {
+          const d = orderDate(o);
+          return d && d.getMonth() + 1 === customMonth && d.getFullYear() === customYear;
+        })
+      ),
+    [activeOrders, customMonth, customYear]
+  );
 
-    currentMonthOrders.forEach((o: any) => {
-      const total = Number(o.totalAmount || 0);
-      const advance = Number(o.advancePaid || 0);
-      const remaining = Number(o.remainingAmount || Math.max(0, total - advance));
-
-      monthTotalAmount += total;
-      monthCollected += advance;
-      monthPending += remaining;
-    });
-
+  const hero = useMemo(() => {
+    if (timeframe === 'month') return { label: `${FULL_MONTH_NAMES[new Date().getMonth()]} revenue`, ...monthStats };
+    if (timeframe === 'all') return { label: 'All-time revenue', ...allTimeStats };
+    if (timeframe === 'custom') return { label: `${FULL_MONTH_NAMES[customMonth - 1]} ${customYear} revenue`, ...customStats };
+    // Today: prefer server-computed figures when present
     return {
-      totalAmount: monthTotalAmount,
-      collected: monthCollected,
-      pending: monthPending,
-      count: currentMonthOrders.length,
+      label: "Today's revenue",
+      totalAmount: stats?.todayTotalAmount > 0 ? stats.todayTotalAmount : todayStats.totalAmount,
+      collected: stats?.todayRevenue > 0 ? stats.todayRevenue : todayStats.collected,
+      pending: stats?.todayPendingAmount > 0 ? stats.todayPendingAmount : todayStats.pending,
+      count: stats?.todayOrders > 0 ? stats.todayOrders : todayStats.count,
     };
-  }, [allOrders]);
-
-  // All time calculations
-  const allTimeStats = useMemo(() => {
-    let totalAmount = 0;
-    let collected = 0;
-    let pending = 0;
-
-    allOrders.forEach((o: any) => {
-      if ((o.status || '').toLowerCase() === 'cancelled') return;
-      const total = Number(o.totalAmount || 0);
-      const advance = Number(o.advancePaid || 0);
-      const remaining = Number(o.remainingAmount || Math.max(0, total - advance));
-
-      totalAmount += total;
-      collected += advance;
-      pending += remaining;
-    });
-
-    return {
-      totalAmount,
-      collected,
-      pending,
-      count: allOrders.length,
-    };
-  }, [allOrders]);
-
-  // Custom month/year calculations
-  const customStats = useMemo(() => {
-    const targetOrders = allOrders.filter((o: any) => {
-      if ((o.status || '').toLowerCase() === 'cancelled') return false;
-      const dateVal = o.eventDate || o.createdAt;
-      if (!dateVal) return false;
-      const d = new Date(dateVal);
-      return (d.getMonth() + 1) === customMonth && d.getFullYear() === customYear;
-    });
-
-    let customTotalAmount = 0;
-    let customCollected = 0;
-    let customPending = 0;
-
-    targetOrders.forEach((o: any) => {
-      const total = Number(o.totalAmount || 0);
-      const advance = Number(o.advancePaid || 0);
-      const remaining = Number(o.remainingAmount || Math.max(0, total - advance));
-
-      customTotalAmount += total;
-      customCollected += advance;
-      customPending += remaining;
-    });
-
-    return {
-      totalAmount: customTotalAmount,
-      collected: customCollected,
-      pending: customPending,
-      count: targetOrders.length,
-    };
-  }, [allOrders, customMonth, customYear]);
-
-  // Fallbacks for Overview Cards
-  const displayCustomersCount = stats?.customers !== undefined && stats.customers > 0 ? stats.customers : customersList.length;
-  const displayMenuItemsCount = stats?.menuItems !== undefined && stats.menuItems > 0 ? stats.menuItems : menuList.length;
-  const displayActiveOrdersCount = stats?.activeOrders !== undefined && stats.activeOrders > 0 ? stats.activeOrders : allOrders.filter((o: any) => {
-    const st = (o.status || '').toUpperCase();
-    return st === 'PENDING' || st === 'IN_PROGRESS' || st === 'IN PROGRESS' || st === 'PREPARING';
-  }).length;
-  const displayPendingBillsAmount = stats?.outstanding !== undefined && stats.outstanding > 0 ? stats.outstanding : allTimeStats.pending;
-
-  // Dynamic values depending on selected timeframe
-  const activeHeroData = useMemo(() => {
-    if (timeframe === 'month') {
-      return {
-        label: "THIS MONTH'S REVENUE",
-        totalAmount: monthStats.totalAmount,
-        ordersCount: monthStats.count,
-        collected: monthStats.collected,
-        pending: monthStats.pending,
-        ordersLabel: "Month Orders",
-      };
-    } else if (timeframe === 'all') {
-      return {
-        label: "ALL TIME REVENUE",
-        totalAmount: allTimeStats.totalAmount,
-        ordersCount: allTimeStats.count,
-        collected: allTimeStats.collected,
-        pending: allTimeStats.pending,
-        ordersLabel: "Total Orders",
-      };
-    } else if (timeframe === 'custom') {
-      const monthLabel = FULL_MONTH_NAMES[customMonth - 1]?.toUpperCase() || 'CUSTOM';
-      return {
-        label: `${monthLabel} ${customYear} REVENUE`,
-        totalAmount: customStats.totalAmount,
-        ordersCount: customStats.count,
-        collected: customStats.collected,
-        pending: customStats.pending,
-        ordersLabel: "Custom Orders",
-      };
-    } else {
-      const heroTotal = (stats?.todayTotalAmount !== undefined && stats.todayTotalAmount > 0) ? stats.todayTotalAmount : todayStats.totalAmount;
-      const heroCollected = (stats?.todayRevenue !== undefined && stats.todayRevenue > 0) ? stats.todayRevenue : todayStats.collected;
-      const heroPending = (stats?.todayPendingAmount !== undefined && stats.todayPendingAmount > 0) ? stats.todayPendingAmount : todayStats.pending;
-      const heroCount = (stats?.todayOrders !== undefined && stats.todayOrders > 0) ? stats.todayOrders : todayStats.count;
-
-      return {
-        label: "TODAY'S REVENUE",
-        totalAmount: heroTotal,
-        ordersCount: heroCount,
-        collected: heroCollected,
-        pending: heroPending,
-        ordersLabel: "Today's Orders",
-      };
-    }
   }, [timeframe, stats, todayStats, monthStats, allTimeStats, customStats, customMonth, customYear]);
 
+  const collectedPct = hero.totalAmount > 0 ? Math.min(1, hero.collected / hero.totalAmount) : 0;
+
+  const counts = {
+    customers: stats?.customers > 0 ? stats.customers : customersList.length,
+    menuItems: stats?.menuItems > 0 ? stats.menuItems : menuList.length,
+    active:
+      stats?.activeOrders > 0
+        ? stats.activeOrders
+        : allOrders.filter((o: any) => ['PENDING', 'IN_PROGRESS', 'IN PROGRESS', 'PREPARING'].includes((o.status || '').toUpperCase())).length,
+    outstanding: stats?.outstanding > 0 ? stats.outstanding : allTimeStats.pending,
+  };
+
+  const upcoming = useMemo(() => {
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    return activeOrders
+      .filter((o: any) => {
+        const d = o.eventDate ? new Date(o.eventDate) : null;
+        return d && !isNaN(d.getTime()) && d >= start;
+      })
+      .sort((a: any, b: any) => new Date(a.eventDate).getTime() - new Date(b.eventDate).getTime())
+      .slice(0, 8);
+  }, [activeOrders]);
+
+  const stepMonth = (delta: number) => {
+    let m = customMonth + delta;
+    let y = customYear;
+    if (m < 1) { m = 12; y -= 1; }
+    if (m > 12) { m = 1; y += 1; }
+    setCustomMonth(m);
+    setCustomYear(y);
+  };
+
+  const openOrder = (order: any) => {
+    if (canViewOrders) navigation.navigate('Orders', { screen: 'OrderDetail', params: { order } });
+  };
+
+  const quickActions = [
+    canCreateOrder && { key: 'new', label: 'New order', icon: Plus, primary: true, onPress: () => navigation.navigate('Orders', { screen: 'NewOrder' }) },
+    hasPermission(user?.role, Permissions.LOG_HALL_EXPENSE) && { key: 'hall', label: 'Hall expense', icon: Milk, tint: Colors.info, bg: Colors.infoLight, onPress: () => navigation.navigate('MoreStack', { screen: 'HallExpenses' }) },
+    hasPermission(user?.role, Permissions.VIEW_KITCHEN_PREP) && { key: 'prep', label: 'Kitchen', icon: ChefHat, tint: Colors.warning, bg: Colors.warningLight, onPress: () => navigation.navigate('MoreStack', { screen: 'KitchenPrep' }) },
+    canViewCalendar && { key: 'cal', label: 'Calendar', icon: CalendarDays, tint: Colors.info, bg: Colors.infoLight, onPress: () => navigation.navigate('MoreStack', { screen: 'EventCalendar' }) },
+    hasPermission(user?.role, Permissions.VIEW_ANALYTICS) && { key: 'stats', label: 'Analytics', icon: ChartColumn, tint: Colors.success, bg: Colors.successLight, onPress: () => navigation.navigate('MoreStack', { screen: 'Analytics' }) },
+    hasPermission(user?.role, Permissions.MANAGE_CUSTOMERS) && { key: 'cust', label: 'Customers', icon: Users, tint: Colors.info, bg: Colors.infoLight, onPress: () => navigation.navigate('MoreStack', { screen: 'Customers' }) },
+    hasPermission(user?.role, Permissions.MANAGE_EXPENSES) && { key: 'exp', label: 'Expenses', icon: Wallet, tint: Colors.warning, bg: Colors.warningLight, onPress: () => navigation.navigate('MoreStack', { screen: 'Expenses' }) },
+    hasPermission(user?.role, Permissions.MANAGE_MENU_STOCK) && { key: 'menu', label: 'Menu', icon: UtensilsCrossed, tint: Colors.success, bg: Colors.successLight, onPress: () => navigation.navigate('MoreStack', { screen: 'Stock' }) },
+    hasPermission(user?.role, Permissions.VIEW_BILLS_TAB) && { key: 'bills', label: 'Bills', icon: Receipt, tint: Colors.purple, bg: Colors.purpleLight, onPress: () => navigation.navigate('Bills') },
+    hasPermission(user?.role, Permissions.VIEW_DELIVERY_TAB) && { key: 'del', label: 'Delivery', icon: Truck, tint: Colors.primary, bg: Colors.primaryLight, onPress: () => navigation.navigate('Delivery') },
+  ].filter(Boolean).slice(0, 4) as any[];
+
+  const loading = loadingDashboard && loadingOrders;
+  const displayName = user?.username || 'there';
+
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
+    <View style={styles.container}>
+      {/* ---------- Fixed header: greeting stays put while content scrolls ---------- */}
+      <LinearGradient colors={Gradients.brand} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={[styles.fixedHeader, { paddingTop: insets.top + 10 }]}>
+        <View style={styles.topRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.greeting}>{greeting()} 👋</Text>
+            <Text style={styles.userName} numberOfLines={1}>{displayName}</Text>
+          </View>
+          {canViewAlerts && (
+            <PressableScale
+              onPress={() => navigation.navigate('MoreStack', { screen: 'Alerts' })}
+              style={styles.bellBtn}
+              accessibilityLabel={urgentAlerts > 0 ? `Alerts, ${urgentAlerts} urgent` : 'Alerts'}
+            >
+              <Bell size={20} color={Colors.white} strokeWidth={2.2} />
+              {urgentAlerts > 0 && (
+                <View style={styles.bellBadge}>
+                  <Text style={styles.bellBadgeText}>{urgentAlerts > 9 ? '9+' : urgentAlerts}</Text>
+                </View>
+              )}
+            </PressableScale>
+          )}
+          <PressableScale onPress={() => navigation.navigate('MoreStack', { screen: 'MoreGrid' })} style={styles.logoBadge} accessibilityLabel="Open profile and more">
+            <Image source={LOGO} style={styles.headerLogo} />
+          </PressableScale>
+        </View>
+      </LinearGradient>
+
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
-        refreshControl={
-          <RefreshControl
-            refreshing={fetchingDashboard}
-            onRefresh={onRefresh}
-            tintColor={Colors.primary}
-          />
-        }
+        contentContainerStyle={{ paddingBottom: 32 }}
+        refreshControl={<RefreshControl refreshing={isFetching} onRefresh={onRefresh} tintColor={Colors.white} colors={[Colors.primary]} />}
       >
-        {/* Custom Header Bar */}
-        <View style={styles.header}>
-          <View>
-            <Text style={styles.greeting}>GOOD MORNING</Text>
-            <Text style={styles.userName}>{user?.username || 'Alex Rivera'}</Text>
+        {/* ---------- Hero ---------- */}
+        <LinearGradient colors={Gradients.brand} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[styles.hero, { paddingTop: 4 }, !canSeeMoney && { paddingBottom: 20 }]}>
+          <View style={styles.heroDecorA} />
+          <View style={styles.heroDecorB} />
+
+
+          {canSeeMoney && (
+            <>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.segmentRow}>
+                {TIMEFRAMES.map((t) => {
+                  const active = timeframe === t.key;
+                  return (
+                    <Pressable key={t.key} onPress={() => setTimeframe(t.key)} style={[styles.segment, active && styles.segmentActive]}>
+                      <Text style={[styles.segmentText, active && styles.segmentTextActive]}>{t.label}</Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+
+              {timeframe === 'custom' && (
+                <View style={styles.monthStepper}>
+                  <Pressable onPress={() => stepMonth(-1)} hitSlop={10} style={styles.stepBtn}>
+                    <ChevronLeft size={18} color={Colors.white} />
+                  </Pressable>
+                  <Text style={styles.monthStepperText}>{FULL_MONTH_NAMES[customMonth - 1]} {customYear}</Text>
+                  <Pressable onPress={() => stepMonth(1)} hitSlop={10} style={styles.stepBtn}>
+                    <ChevronRight size={18} color={Colors.white} />
+                  </Pressable>
+                </View>
+              )}
+
+              <Text style={styles.heroLabel}>{hero.label}</Text>
+              {loading ? (
+                <Skeleton width={180} height={38} style={{ marginTop: 6, backgroundColor: 'rgba(255,255,255,0.2)' }} />
+              ) : (
+                <Text style={styles.heroValue}>{formatINR(hero.totalAmount)}</Text>
+              )}
+
+              <View style={styles.progressTrack}>
+                <View style={[styles.progressFill, { width: `${collectedPct * 100}%` }]} />
+              </View>
+              <Text style={styles.progressCaption}>
+                {hero.totalAmount > 0 ? `${Math.round(collectedPct * 100)}% collected` : 'No billing in this period yet'}
+              </Text>
+            </>
+          )}
+        </LinearGradient>
+
+        {/* ---------- Floating stats card ---------- */}
+        {canSeeMoney && (
+          <View style={[styles.statsCard, Shadows.medium]}>
+            <StatCell icon={ClipboardList} tint={Colors.info} label="Orders" value={String(hero.count)} />
+            <View style={styles.statDivider} />
+            <StatCell icon={IndianRupee} tint={Colors.success} label="Collected" value={formatINRCompact(hero.collected)} />
+            <View style={styles.statDivider} />
+            <StatCell icon={Flame} tint={Colors.error} label="Pending" value={formatINRCompact(hero.pending)} />
           </View>
-          <View style={styles.logoBadge}>
-             <Image source={LOGO} style={styles.headerLogo} />
+        )}
+
+        <View style={styles.body}>
+          {/* ---------- Quick actions ---------- */}
+          {quickActions.length > 0 && (
+            <>
+              <SectionHeader title="Quick actions" />
+              <View style={styles.actionsRow}>
+                {quickActions.map((a) => (
+                  <PressableScale key={a.key} onPress={a.onPress} style={styles.actionItem} scaleTo={0.92}>
+                    {a.primary ? (
+                      <LinearGradient colors={Gradients.brand} style={[styles.actionIcon, Shadows.brandGlow]}>
+                        <a.icon size={24} color={Colors.white} strokeWidth={2.4} />
+                      </LinearGradient>
+                    ) : (
+                      <View style={[styles.actionIcon, { backgroundColor: a.bg }]}>
+                        <a.icon size={22} color={a.tint} strokeWidth={2.1} />
+                      </View>
+                    )}
+                    <Text style={styles.actionLabel} numberOfLines={1}>{a.label}</Text>
+                  </PressableScale>
+                ))}
+              </View>
+            </>
+          )}
+
+          {/* ---------- Business overview ---------- */}
+          <SectionHeader title="Business overview" style={{ marginTop: 28 }} />
+          <View style={styles.tileGrid}>
+            <OverviewTile icon={Flame} tint={Colors.primary} bg={Colors.primaryLight} label="Active orders" value={String(counts.active)}
+              onPress={canViewOrders ? () => navigation.navigate('Orders', { screen: 'OrdersHome' }) : undefined} />
+            <OverviewTile icon={Users} tint={Colors.info} bg={Colors.infoLight} label="Customers" value={String(counts.customers)}
+              onPress={hasPermission(user?.role, Permissions.MANAGE_CUSTOMERS) ? () => navigation.navigate('MoreStack', { screen: 'Customers' }) : undefined} />
+            <OverviewTile icon={UtensilsCrossed} tint={Colors.success} bg={Colors.successLight} label="Menu items" value={String(counts.menuItems)}
+              onPress={hasPermission(user?.role, Permissions.MANAGE_MENU_STOCK) ? () => navigation.navigate('MoreStack', { screen: 'Stock' }) : undefined} />
+            {canSeeMoney && (
+              <OverviewTile icon={Wallet} tint={Colors.warning} bg={Colors.warningLight} label="Outstanding" value={formatINRCompact(counts.outstanding)}
+                onPress={hasPermission(user?.role, Permissions.VIEW_BILLS_TAB) ? () => navigation.navigate('Bills') : undefined} />
+            )}
           </View>
-        </View>
-        <Text style={styles.subGreeting}>Your logistics pipeline is running smoothly today with {displayActiveOrdersCount} active routes.</Text>
 
-        <Text style={[styles.sectionTitle, { marginTop: 24, marginBottom: 12 }]}>Daily Overview</Text>
-        <View style={[styles.overviewCard, Shadows.medium]}>
-           <View style={styles.overviewTopRow}>
-              <View style={styles.overviewLogoWrapper}>
-                 <Image source={LOGO} style={styles.overviewMiniLogo} />
-              </View>
-              <View style={styles.trendBadge}>
-                 <Text style={styles.trendText}>+12.5%</Text>
-              </View>
-           </View>
-           <Text style={styles.overviewSubtitle}>REVENUE TODAY</Text>
-           <Text style={styles.overviewTitle}>₹{Number(activeHeroData.totalAmount || 0).toLocaleString('en-IN')}</Text>
-           
-           <View style={styles.chartPlaceholder}>
-              <View style={styles.chartLine} />
-           </View>
-           
-           <View style={styles.overviewBottomRow}>
-              <View style={styles.overviewStatItem}>
-                 <View style={styles.overviewStatIconWrapper}>
-                    <ShoppingBag size={14} color={Colors.primary} />
-                 </View>
-                 <View>
-                   <Text style={styles.overviewStatLabel}>Total Orders</Text>
-                   <Text style={styles.overviewStatValue}>{activeHeroData.ordersCount}</Text>
-                 </View>
-              </View>
-              
-              <View style={styles.overviewStatItem}>
-                 <View style={styles.overviewStatIconWrapperRed}>
-                    <Truck size={14} color={Colors.error} />
-                 </View>
-                 <View>
-                   <Text style={styles.overviewStatLabel}>Pending</Text>
-                   <Text style={styles.overviewStatValue}>{activeHeroData.pending}</Text>
-                 </View>
-              </View>
-           </View>
-        </View>
+          {/* ---------- Upcoming events ---------- */}
+          {canViewOrders && (
+            <>
+              <SectionHeader
+                title="Upcoming events"
+                actionLabel={upcoming.length ? 'See all' : undefined}
+                onAction={() =>
+                  canViewCalendar
+                    ? navigation.navigate('MoreStack', { screen: 'EventCalendar' })
+                    : navigation.navigate('Orders', { screen: 'OrdersHome' })
+                }
+                style={{ marginTop: 28 }}
+              />
+              {upcoming.length === 0 ? (
+                <Card>
+                  <EmptyState icon={CalendarDays} title="No upcoming events" message="New bookings with a future event date will show up here." />
+                </Card>
+              ) : (
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingRight: Spacing.screen }} style={{ marginHorizontal: -Spacing.screen, paddingLeft: Spacing.screen }}>
+                  {upcoming.map((o: any) => (
+                    <UpcomingCard key={o.id} order={o} onPress={() => openOrder(o)} />
+                  ))}
+                </ScrollView>
+              )}
+            </>
+          )}
 
-        <Text style={[styles.sectionTitle, { marginTop: 24, marginBottom: 12 }]}>Quick Actions</Text>
-        <View style={styles.actionsGridNew}>
-           <TouchableOpacity 
-              style={[styles.actionCardNew, styles.actionCardPrimary, Shadows.goldGlow]} 
-              onPress={() => navigation.navigate('Orders', { screen: 'NewOrder' })}
-              activeOpacity={0.8}
-           >
-              <ShoppingBag size={24} color={Colors.white} />
-              <Text style={styles.actionTitlePrimary}>New Order</Text>
-           </TouchableOpacity>
-           
-           <TouchableOpacity 
-              style={[styles.actionCardNew, Shadows.small]} 
-              onPress={() => navigation.navigate('MoreStack', { screen: 'Expenses' })}
-              activeOpacity={0.8}
-           >
-              <Wallet size={24} color={Colors.textTertiary} />
-              <Text style={styles.actionTitleNew}>Expense</Text>
-           </TouchableOpacity>
-           
-           <TouchableOpacity 
-              style={[styles.actionCardNew, Shadows.small]} 
-              onPress={() => navigation.navigate('MoreStack', { screen: 'Customers' })}
-              activeOpacity={0.8}
-           >
-              <Users size={24} color={Colors.textTertiary} />
-              <Text style={styles.actionTitleNew}>Customer</Text>
-           </TouchableOpacity>
+          {/* ---------- Recent orders ---------- */}
+          {canViewOrders && (
+            <>
+              <SectionHeader
+                title="Recent orders"
+                actionLabel={recentOrders.length ? 'View all' : undefined}
+                onAction={() => navigation.navigate('Orders', { screen: 'OrdersHome' })}
+                style={{ marginTop: 28 }}
+              />
+              <Card style={{ paddingVertical: 4 }}>
+                {loading ? (
+                  [0, 1, 2].map((i) => (
+                    <View key={i} style={[styles.recentRow, { gap: 12 }]}>
+                      <Skeleton width={40} height={40} radius={20} />
+                      <View style={{ flex: 1, gap: 6 }}>
+                        <Skeleton width="55%" height={13} />
+                        <Skeleton width="35%" height={11} />
+                      </View>
+                    </View>
+                  ))
+                ) : recentOrders.length === 0 ? (
+                  <EmptyState icon={ClipboardList} title="No orders yet" message="Create your first order to get started."
+                    actionLabel={canCreateOrder ? 'Create order' : undefined} onAction={() => navigation.navigate('Orders', { screen: 'NewOrder' })} />
+                ) : (
+                  recentOrders.map((o: any, idx: number) => (
+                    <Pressable key={o.id || idx} onPress={() => openOrder(o)} style={({ pressed }) => [styles.recentRow, idx < recentOrders.length - 1 && styles.recentDivider, pressed && { opacity: 0.6 }]}>
+                      <Avatar name={o.customer?.name} size={42} />
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.recentName} numberOfLines={1}>{o.customer?.name || 'Walk-in customer'}</Text>
+                        <Text style={styles.recentMeta} numberOfLines={1}>
+                          #{String(o.id || '').slice(-6).toUpperCase()} · {formatShortDate(o.eventDate || o.createdAt)}
+                        </Text>
+                      </View>
+                      <View style={{ alignItems: 'flex-end', gap: 4 }}>
+                        {canSeeMoney && <Text style={styles.recentAmount}>{formatINR(o.totalAmount)}</Text>}
+                        <StatusBadge status={o.status} size="sm" />
+                      </View>
+                    </Pressable>
+                  ))
+                )}
+              </Card>
+            </>
+          )}
         </View>
-
-        <View style={[styles.insightCard, Shadows.medium]}>
-           <View style={styles.insightIconWrapper}>
-              <Activity size={20} color={Colors.secondary} />
-           </View>
-           <View style={styles.insightTextWrapper}>
-              <Text style={styles.insightTitle}>LOGIC INSIGHT</Text>
-              <Text style={styles.insightDesc}>Optimizing 3 routes could save 12% in fuel costs this week.</Text>
-           </View>
-        </View>
-
-        <View style={{ height: 30 }} />
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
-};const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.background,
+};
+
+/* ---------------- Sub-components ---------------- */
+
+const StatCell = ({ icon: Icon, tint, label, value }: any) => (
+  <View style={styles.statCell}>
+    <View style={styles.statLabelRow}>
+      <Icon size={13} color={tint} strokeWidth={2.4} />
+      <Text style={styles.statLabel}>{label}</Text>
+    </View>
+    <Text style={styles.statValue} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
+  </View>
+);
+
+const OverviewTile = ({ icon: Icon, tint, bg, label, value, onPress }: any) => (
+  <PressableScale onPress={onPress} style={styles.tile} scaleTo={0.96}>
+    <View style={styles.tileHeader}>
+      <View style={[styles.tileIcon, { backgroundColor: bg }]}>
+        <Icon size={18} color={tint} strokeWidth={2.4} />
+      </View>
+      {onPress && <ChevronRight size={15} color={Colors.textTertiary} />}
+    </View>
+    <Text style={styles.tileValue} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
+    <Text style={styles.tileLabel} numberOfLines={1}>{label}</Text>
+  </PressableScale>
+);
+
+const UpcomingCard = ({ order, onPress }: any) => {
+  const d = new Date(order.eventDate);
+  const today = new Date();
+  const diffDays = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date(today).setHours(0, 0, 0, 0)) / 86400000);
+  const when = diffDays === 0 ? 'Today' : diffDays === 1 ? 'Tomorrow' : `In ${diffDays} days`;
+  return (
+    <PressableScale onPress={onPress} style={styles.upcomingCard} scaleTo={0.97}>
+      <View style={styles.upcomingTop}>
+        <View style={styles.dateBlock}>
+          <Text style={styles.dateBlockMonth}>{d.toLocaleDateString('en-IN', { month: 'short' }).toUpperCase()}</Text>
+          <Text style={styles.dateBlockDay}>{d.getDate()}</Text>
+        </View>
+        <View style={[styles.whenPill, diffDays <= 1 && { backgroundColor: Colors.errorLight }]}>
+          <Text style={[styles.whenText, diffDays <= 1 && { color: Colors.error }]}>{when}</Text>
+        </View>
+      </View>
+      <Text style={styles.upcomingName} numberOfLines={1}>{order.eventName || order.customer?.name || 'Catering event'}</Text>
+      <Text style={styles.upcomingSub} numberOfLines={1}>{order.eventName ? order.customer?.name : `${order.items?.length || 0} items`}</Text>
+      {!!(order.venue || order.address) && (
+        <View style={styles.venueRow}>
+          <MapPin size={12} color={Colors.textTertiary} />
+          <Text style={styles.venueText} numberOfLines={1}>{order.venue || order.address}</Text>
+        </View>
+      )}
+    </PressableScale>
+  );
+};
+
+/* ---------------- Styles ---------------- */
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: Colors.background },
+  fixedHeader: { paddingHorizontal: Spacing.screen, paddingBottom: 12, zIndex: 2 },
+
+  hero: {
+    paddingHorizontal: Spacing.screen,
+    paddingBottom: 48,
+    borderBottomLeftRadius: 28,
+    borderBottomRightRadius: 28,
+    overflow: 'hidden',
   },
-  scrollContent: {
-    paddingHorizontal: 20,
-    paddingTop: 10,
+  heroDecorA: {
+    position: 'absolute', width: 220, height: 220, borderRadius: 110,
+    backgroundColor: 'rgba(255,255,255,0.06)', top: -60, right: -60,
   },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginTop: 40,
+  heroDecorB: {
+    position: 'absolute', width: 160, height: 160, borderRadius: 80,
+    backgroundColor: 'rgba(201,151,43,0.18)', bottom: -50, left: -40,
   },
-  greeting: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: Colors.textSecondary,
-    letterSpacing: 1,
-    marginBottom: 2,
-  },
-  userName: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: Colors.text,
-    letterSpacing: -0.5,
-  },
-  subGreeting: {
-    fontSize: 13,
-    color: Colors.textSecondary,
-    marginTop: 8,
-    marginBottom: 20,
-  },
+  topRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  greeting: { fontSize: 13, fontWeight: '600', color: 'rgba(255,255,255,0.75)' },
+  userName: { ...Typography.h1, color: Colors.white, marginTop: 2, textTransform: 'capitalize' },
   logoBadge: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: Colors.white,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 2,
-    borderColor: Colors.secondary,
-    ...Shadows.goldGlow,
+    width: 46, height: 46, borderRadius: 23, backgroundColor: Colors.white,
+    alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: Colors.secondary,
   },
-  headerLogo: {
-    width: 32,
-    height: 32,
-    resizeMode: 'contain',
+  headerLogo: { width: 34, height: 34, borderRadius: 17, resizeMode: 'contain' },
+  bellBtn: {
+    width: 46, height: 46, borderRadius: 23, backgroundColor: 'rgba(255,255,255,0.14)',
+    borderWidth: 1, borderColor: 'rgba(255,255,255,0.22)', alignItems: 'center', justifyContent: 'center',
   },
-  sectionTitle: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: Colors.text,
-    letterSpacing: -0.2,
+  bellBadge: {
+    position: 'absolute', top: -2, right: -2, minWidth: 19, height: 19, paddingHorizontal: 4, borderRadius: 10,
+    backgroundColor: Colors.secondary, alignItems: 'center', justifyContent: 'center',
+    borderWidth: 2, borderColor: Colors.primaryDark,
   },
-  overviewCard: {
-    backgroundColor: Colors.white,
-    borderRadius: Radii.xl,
-    padding: 20,
-    borderWidth: 1,
-    borderColor: Colors.border,
+  bellBadgeText: { color: Colors.white, fontSize: 10, fontWeight: '800' },
+
+  segmentRow: { gap: 8, marginTop: 18, paddingRight: 8 },
+  segment: {
+    paddingHorizontal: 13, height: 30, borderRadius: Radii.pill, justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.12)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.18)',
   },
-  overviewTopRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 16,
+  segmentActive: { backgroundColor: Colors.white, borderColor: Colors.white },
+  segmentText: { fontSize: 12, fontWeight: '600', color: 'rgba(255,255,255,0.85)' },
+  segmentTextActive: { color: Colors.primary, fontWeight: '800' },
+
+  monthStepper: {
+    flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 10, marginTop: 12,
+    backgroundColor: 'rgba(0,0,0,0.18)', borderRadius: Radii.pill, paddingHorizontal: 6, paddingVertical: 4,
   },
-  overviewLogoWrapper: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: Colors.surfaceSubtle,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: Colors.border,
+  stepBtn: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.12)' },
+  monthStepperText: { color: Colors.white, fontWeight: '700', fontSize: 13, minWidth: 110, textAlign: 'center' },
+
+  heroLabel: { marginTop: 18, fontSize: 12.5, fontWeight: '600', color: 'rgba(255,255,255,0.75)' },
+  heroValue: { ...Typography.display, fontSize: 34, color: Colors.white, marginTop: 2 },
+  progressTrack: { height: 6, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.18)', marginTop: 14, overflow: 'hidden' },
+  progressFill: { height: '100%', borderRadius: 3, backgroundColor: Colors.secondaryLight },
+  progressCaption: { marginTop: 6, fontSize: 11.5, fontWeight: '600', color: 'rgba(255,255,255,0.75)' },
+
+  statsCard: {
+    flexDirection: 'row', backgroundColor: Colors.surface, marginHorizontal: Spacing.screen,
+    marginTop: -26, borderRadius: Radii.xl, paddingVertical: 14, paddingHorizontal: 8,
+    borderWidth: 1, borderColor: Colors.borderLight, ...Shadows.medium,
   },
-  overviewMiniLogo: {
-    width: 20,
-    height: 20,
-    resizeMode: 'contain',
+  statCell: { flex: 1, alignItems: 'center', gap: 3 },
+  statLabelRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  statLabel: { fontSize: 11.5, fontWeight: '700', color: Colors.textSecondary, textTransform: 'uppercase', letterSpacing: 0.4 },
+  statValue: { fontSize: 18, fontWeight: '800', color: Colors.text, letterSpacing: -0.3, marginTop: 1 },
+  statDivider: { width: 1, height: 28, backgroundColor: Colors.borderLight, alignSelf: 'center' },
+
+  body: { paddingHorizontal: Spacing.screen, paddingTop: 20 },
+
+  actionsRow: {
+    flexDirection: 'row', justifyContent: 'space-between',
+    backgroundColor: Colors.surface, borderRadius: Radii.xl,
+    paddingVertical: 14, paddingHorizontal: 10,
+    borderWidth: 1, borderColor: Colors.borderLight, ...Shadows.small,
   },
-  trendBadge: {
-    backgroundColor: Colors.secondaryLight + '40',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: Radii.pill,
+  actionItem: { alignItems: 'center', flex: 1, gap: 6 },
+  actionIcon: { width: 50, height: 50, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  actionLabel: { fontSize: 11.5, fontWeight: '700', color: Colors.text, textAlign: 'center' },
+
+  tileGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  tile: {
+    width: '48.2%', backgroundColor: Colors.surface, borderRadius: Radii.xl,
+    padding: 14, borderWidth: 1, borderColor: Colors.borderLight, ...Shadows.small,
   },
-  trendText: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: Colors.text,
+  tileHeader: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10,
   },
-  overviewSubtitle: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: Colors.textTertiary,
-    letterSpacing: 0.8,
+  tileIcon: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  tileValue: { fontSize: 22, fontWeight: '800', color: Colors.text, letterSpacing: -0.5 },
+  tileLabel: { fontSize: 12, fontWeight: '600', color: Colors.textSecondary, marginTop: 3 },
+
+  upcomingCard: {
+    width: 220, backgroundColor: Colors.surface, borderRadius: Radii.xl, padding: 14,
+    borderWidth: 1, borderColor: Colors.borderLight, ...Shadows.small,
   },
-  overviewTitle: {
-    fontSize: 28,
-    fontWeight: '900',
-    color: Colors.primary,
-    letterSpacing: -0.5,
-    marginTop: 4,
+  upcomingTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 10 },
+  dateBlock: {
+    width: 46, borderRadius: 12, backgroundColor: Colors.primaryLight,
+    alignItems: 'center', paddingVertical: 5, borderWidth: 1, borderColor: Colors.primarySoft,
   },
-  chartPlaceholder: {
-    height: 60,
-    marginTop: 10,
-    marginBottom: 10,
-    justifyContent: 'center',
-  },
-  chartLine: {
-    height: 3,
-    backgroundColor: Colors.primary,
-    borderRadius: 2,
-    width: '100%',
-    opacity: 0.5,
-  },
-  overviewBottomRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    borderTopWidth: 1,
-    borderTopColor: Colors.borderLight,
-    paddingTop: 16,
-    marginTop: 10,
-  },
-  overviewStatItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  overviewStatIconWrapper: {
-    backgroundColor: Colors.secondaryLight + '30',
-    padding: 8,
-    borderRadius: Radii.md,
-  },
-  overviewStatIconWrapperRed: {
-    backgroundColor: Colors.errorLight + '50',
-    padding: 8,
-    borderRadius: Radii.md,
-  },
-  overviewStatLabel: {
-    fontSize: 11,
-    color: Colors.textSecondary,
-    fontWeight: '600',
-  },
-  overviewStatValue: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: Colors.text,
-  },
-  actionsGridNew: {
-    flexDirection: 'row',
-    gap: 12,
-  },
-  actionCardNew: {
-    flex: 1,
-    backgroundColor: Colors.white,
-    borderRadius: Radii.lg,
-    paddingVertical: 16,
-    paddingHorizontal: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: Colors.border,
-    gap: 8,
-  },
-  actionCardPrimary: {
-    backgroundColor: Colors.primary,
-    borderColor: Colors.primaryDark,
-  },
-  actionTitleNew: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: Colors.text,
-  },
-  actionTitlePrimary: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: Colors.white,
-  },
-  insightCard: {
-    backgroundColor: Colors.text,
-    borderRadius: Radii.lg,
-    padding: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 24,
-    gap: 16,
-  },
-  insightIconWrapper: {
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
-    padding: 12,
-    borderRadius: Radii.md,
-  },
-  insightTextWrapper: {
-    flex: 1,
-  },
-  insightTitle: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: Colors.secondary,
-    letterSpacing: 1,
-    marginBottom: 4,
-  },
-  insightDesc: {
-    fontSize: 13,
-    color: Colors.white,
-    fontWeight: '500',
-    lineHeight: 18,
-  },
+  dateBlockMonth: { fontSize: 10, fontWeight: '800', color: Colors.primary, letterSpacing: 0.6 },
+  dateBlockDay: { fontSize: 18, fontWeight: '800', color: Colors.primary, marginTop: -2 },
+  whenPill: { backgroundColor: Colors.surfaceSubtle, borderRadius: Radii.pill, paddingHorizontal: 8, paddingVertical: 3.5 },
+  whenText: { fontSize: 11, fontWeight: '700', color: Colors.textSecondary },
+  upcomingName: { fontSize: 14.5, fontWeight: '700', color: Colors.text },
+  upcomingSub: { fontSize: 12, color: Colors.textSecondary, marginTop: 2 },
+  venueRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 8 },
+  venueText: { flex: 1, fontSize: 11.5, color: Colors.textTertiary },
+
+  recentRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },
+  recentDivider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Colors.borderLight },
+  recentName: { fontSize: 14, fontWeight: '700', color: Colors.text },
+  recentMeta: { fontSize: 11.5, color: Colors.textSecondary, marginTop: 2 },
+  recentAmount: { fontSize: 14, fontWeight: '800', color: Colors.text },
 });
 
 export default HomeScreen;

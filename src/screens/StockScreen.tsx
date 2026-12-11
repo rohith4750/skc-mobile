@@ -1,370 +1,269 @@
 import React, { useState, useCallback, useMemo } from 'react';
-import {
-  StyleSheet,
-  View,
-  Text,
-  FlatList,
-  TouchableOpacity,
-  ActivityIndicator,
-  RefreshControl,
-  Switch,
-  TextInput,
-  ScrollView,
-  Platform,
-  StatusBar
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import * as Lucide from 'lucide-react-native';
-import { Colors, Shadows, Radii } from '../theme/colors';
+import { StyleSheet, View, FlatList, RefreshControl, ScrollView, ActivityIndicator } from 'react-native';
+import { AlertTriangle, EyeOff, FileDown, Plus, UtensilsCrossed } from 'lucide-react-native';
+import { Colors, Radii, Shadows, Spacing } from '../theme/colors';
 import { useToast } from '../components/Toast';
 import { useGetMenuQuery, useUpdateMenuItemMutation, MenuItem as StockItem } from '../services/menuApi';
 import { exportMenuToPDF } from '../utils/pdfGenerator';
+import { Chip, EmptyState, PressableScale, ScreenHeader, SearchBar, SkeletonCard } from '../components/ui';
+import MenuItemCard from '../components/menu/MenuItemCard';
+import { collectTypes, typeKey, typeLabel } from '../components/menu/menuUtils';
 
-const CATEGORIES = ['ALL', 'LUNCH', 'SNACKS', 'BREAKFAST', 'RETAIL'];
+const ALL = '__all__';
+const HIDDEN = '__hidden__';
 
 const StockScreen = ({ navigation }: any) => {
   const { showToast } = useToast();
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeCategory, setActiveCategory] = useState('ALL');
+  const [activeCategory, setActiveCategory] = useState<string>(ALL);
+  const [refreshing, setRefreshing] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [pendingIds, setPendingIds] = useState<Record<string, boolean>>({});
 
-  const { 
-    data: stock = [], 
-    isLoading, 
-    isFetching, 
-    refetch 
+  const {
+    data: stock = [],
+    isLoading,
+    error,
+    refetch,
   } = useGetMenuQuery(undefined, {
-    refetchOnMountOrArgChange: true
+    refetchOnMountOrArgChange: true,
   });
 
   const [updateStockItem] = useUpdateMenuItemMutation();
 
-  const onRefresh = useCallback(() => {
-    refetch();
+  // Own refreshing flag so the pull-to-refresh spinner doesn't flash after every live/hidden toggle.
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await refetch();
+    } finally {
+      setRefreshing(false);
+    }
   }, [refetch]);
 
-  const handleSearch = useCallback((text: string) => {
-    setSearchQuery(text);
-  }, []);
+  const handleToggleStatus = useCallback(
+    async (item: StockItem) => {
+      const next = !item.isActive;
+      setPendingIds((p) => ({ ...p, [item.id]: true }));
+      try {
+        // PUT /menu/:id requires name + type, so send the full record — sending only
+        // { isActive } was rejected with "Missing required fields" and the toggle never stuck.
+        await updateStockItem({
+          id: item.id,
+          name: item.name,
+          nameTelugu: item.nameTelugu,
+          type: item.type,
+          description: item.description,
+          descriptionTelugu: item.descriptionTelugu,
+          price: item.price !== undefined && item.price !== null ? Number(item.price) : undefined,
+          unit: item.unit,
+          isCommon: item.isCommon,
+          isActive: next,
+        }).unwrap();
+        showToast(next ? `${item.name} is live on the menu` : `${item.name} hidden from menu`, 'success');
+      } catch (err: any) {
+        console.error('Error toggling status:', err);
+        showToast(err?.data?.error || "Couldn't update this dish", 'error');
+      } finally {
+        setPendingIds((p) => {
+          const { [item.id]: _, ...rest } = p;
+          return rest;
+        });
+      }
+    },
+    [updateStockItem, showToast]
+  );
 
-  const handleCategoryChange = useCallback((category: string) => {
-    setActiveCategory(category);
-  }, []);
-
-  const handleToggleStatus = useCallback(async (id: string, currentStatus: boolean) => {
+  const handleExport = useCallback(async () => {
+    setExporting(true);
     try {
-      await updateStockItem({ id, isActive: !currentStatus }).unwrap();
-    } catch (error) {
-      console.error('Error toggling status:', error);
+      const success = await exportMenuToPDF(stock);
+      if (!success) showToast('Failed to export menu', 'error');
+    } finally {
+      setExporting(false);
     }
-  }, [updateStockItem]);
+  }, [stock, showToast]);
+
+  const categories = useMemo(() => collectTypes(stock), [stock]);
+  const hiddenCount = useMemo(() => stock.filter((i) => !i.isActive).length, [stock]);
+  const liveCount = stock.length - hiddenCount;
 
   const filteredMenu = useMemo(() => {
-    return stock.filter(item => {
-      const matchesSearch = item.name?.toLowerCase().includes(searchQuery.toLowerCase()) || 
-                           item.nameTelugu?.includes(searchQuery);
-      
-      const itemTypes = item.type || [];
-      const matchesCategory = activeCategory === 'ALL' || 
-        itemTypes.some(t => t.toUpperCase() === activeCategory);
-      return matchesSearch && matchesCategory;
+    const q = searchQuery.trim().toLowerCase();
+    return stock.filter((item) => {
+      const matchesSearch =
+        !q ||
+        item.name?.toLowerCase().includes(q) ||
+        item.nameTelugu?.toLowerCase().includes(q) ||
+        (item.type || []).some((t) => typeLabel(t).toLowerCase().includes(q));
+      if (!matchesSearch) return false;
+      if (activeCategory === ALL) return true;
+      if (activeCategory === HIDDEN) return !item.isActive;
+      return (item.type || []).some((t) => typeKey(t) === activeCategory);
     });
   }, [stock, searchQuery, activeCategory]);
 
-  const handleEdit = useCallback((item: StockItem) => {
-    navigation.navigate('MenuItemForm', { item });
-  }, [navigation]);
+  const handleEdit = useCallback(
+    (item: StockItem) => {
+      navigation.navigate('MenuItemForm', { item });
+    },
+    [navigation]
+  );
 
   const handleAdd = useCallback(() => {
     navigation.navigate('MenuItemForm');
   }, [navigation]);
 
-  const renderMenuItem = ({ item }: { item: StockItem }) => (
-    <TouchableOpacity 
-      style={[styles.itemCard, Shadows.small]}
-      onPress={() => handleEdit(item)}
-      activeOpacity={0.7}
-    >
-      <View style={styles.itemIconContainer}>
-        <Lucide.Layers size={18} color={item.isActive ? Colors.primaryDark : Colors.textTertiary} />
-      </View>
-      <View style={styles.itemInfo}>
-        <Text style={styles.itemName}>{item.name}</Text>
-        <Text style={styles.itemType}>{(item.type || []).join(', ') || 'General'}</Text>
-        <Text style={styles.itemPrice}>₹{item.price?.toLocaleString() || '0'}</Text>
-      </View>
-      
-      <View style={styles.actionContainer}>
-        <Switch
-          value={item.isActive}
-          onValueChange={() => handleToggleStatus(item.id, item.isActive)}
-          trackColor={{ false: Colors.border, true: Colors.primaryLight }}
-          thumbColor={item.isActive ? Colors.primary : Colors.textTertiary}
-        />
-        <Text style={[styles.statusLabel, { color: item.isActive ? Colors.success : Colors.textTertiary }]}>
-          {item.isActive ? 'LIVE' : 'OFF'}
-        </Text>
-      </View>
-    </TouchableOpacity>
-  );
+  const handleBack = useCallback(() => {
+    if (navigation.canGoBack()) navigation.goBack();
+    else navigation.navigate('Home');
+  }, [navigation]);
+
+  const hasFilter = activeCategory !== ALL || searchQuery.trim().length > 0;
+  const resetFilters = () => {
+    setActiveCategory(ALL);
+    setSearchQuery('');
+  };
+
+  const subtitle = isLoading
+    ? 'Loading dishes…'
+    : hasFilter
+    ? `${filteredMenu.length} of ${stock.length} dishes`
+    : `${stock.length} dishes · ${liveCount} live`;
 
   return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.topSection}>
-        <View style={styles.header}>
-          <View style={styles.titleRow}>
-            <TouchableOpacity 
-              onPress={() => navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Home')}
-              style={styles.backBtn}
-              activeOpacity={0.7}
-            >
-              <Lucide.ArrowLeft size={20} color={Colors.text} />
-            </TouchableOpacity>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.title}>Menu & Stock</Text>
-              <Text style={styles.subtitle}>{stock.length} total items listed</Text>
-            </View>
-            <TouchableOpacity 
-              style={styles.addButton}
-              onPress={handleAdd}
-              activeOpacity={0.8}
-            >
-              <Lucide.Plus size={18} color={Colors.white} />
-            </TouchableOpacity>
-          </View>
+    <View style={styles.container}>
+      <ScreenHeader
+        title="Menu & Stock"
+        subtitle={subtitle}
+        onBack={handleBack}
+        right={
+          <PressableScale style={styles.addBtn} onPress={handleAdd} accessibilityLabel="Add dish" hitSlop={4}>
+            <Plus size={22} color={Colors.white} strokeWidth={2.6} />
+          </PressableScale>
+        }
+      >
+        <View style={styles.searchRow}>
+          <SearchBar
+            style={{ flex: 1 }}
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            placeholder="Search dishes, Telugu or type"
+          />
+          <PressableScale
+            style={styles.exportBtn}
+            onPress={handleExport}
+            disabled={exporting || stock.length === 0}
+            accessibilityLabel="Export menu as PDF"
+            hitSlop={4}
+          >
+            {exporting ? (
+              <ActivityIndicator size="small" color={Colors.primary} />
+            ) : (
+              <FileDown size={20} color={Colors.primary} strokeWidth={2.1} />
+            )}
+          </PressableScale>
         </View>
 
-        <View style={styles.searchBox}>
-           <Lucide.Search size={18} color={Colors.textTertiary} />
-           <TextInput
-              style={styles.searchInput}
-              placeholder="Search dishes or items..."
-              value={searchQuery}
-              onChangeText={handleSearch}
-              placeholderTextColor={Colors.textTertiary}
-           />
-           <TouchableOpacity 
-             onPress={async () => {
-               const success = await exportMenuToPDF(stock);
-               if (!success) showToast('Failed to export menu', 'error');
-             }}
-             style={{ padding: 4 }}
-             activeOpacity={0.7}
-           >
-             <Lucide.FileDown size={18} color={Colors.primary} />
-           </TouchableOpacity>
-        </View>
-
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.catScroll} contentContainerStyle={styles.catContent}>
-          {CATEGORIES.map(cat => (
-            <TouchableOpacity 
-              key={cat}
-              style={[styles.catPill, activeCategory === cat && styles.activeCatPill]}
-              onPress={() => handleCategoryChange(cat)}
-              activeOpacity={0.7}
-            >
-              <Text style={[styles.catText, activeCategory === cat && styles.activeCatText]}>
-                {cat}
-              </Text>
-            </TouchableOpacity>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.chipRow}
+          style={styles.chipScroll}
+        >
+          <Chip label="All" count={stock.length} active={activeCategory === ALL} onPress={() => setActiveCategory(ALL)} />
+          {categories.map((c) => (
+            <Chip
+              key={c.key}
+              label={typeLabel(c.value)}
+              count={c.count}
+              active={activeCategory === c.key}
+              onPress={() => setActiveCategory(c.key)}
+            />
           ))}
+          {hiddenCount > 0 && (
+            <Chip
+              icon={EyeOff}
+              label="Hidden"
+              count={hiddenCount}
+              active={activeCategory === HIDDEN}
+              onPress={() => setActiveCategory(HIDDEN)}
+            />
+          )}
         </ScrollView>
-      </View>
+      </ScreenHeader>
 
       {isLoading ? (
-        <View style={styles.centerBox}>
-          <ActivityIndicator size="large" color={Colors.primary} />
+        <View style={styles.listContent}>
+          {[0, 1, 2, 3].map((i) => (
+            <SkeletonCard key={i} />
+          ))}
         </View>
+      ) : error && stock.length === 0 ? (
+        <EmptyState
+          icon={AlertTriangle}
+          title="Couldn't load the menu"
+          message="Check your connection and try again."
+          actionLabel="Retry"
+          onAction={onRefresh}
+        />
       ) : (
         <FlatList
           data={filteredMenu}
-          renderItem={renderMenuItem}
+          renderItem={({ item }) => (
+            <MenuItemCard item={item} pending={!!pendingIds[item.id]} onEdit={handleEdit} onToggle={handleToggleStatus} />
+          )}
           keyExtractor={(item) => item.id}
-          contentContainerStyle={styles.scrollContent}
+          extraData={pendingIds}
+          contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           refreshControl={
-            <RefreshControl 
-              refreshing={isFetching} 
-              onRefresh={onRefresh} 
-              tintColor={Colors.primary} 
-            />
+            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.primary} colors={[Colors.primary]} />
           }
           ListEmptyComponent={
-            <View style={styles.centerBox}>
-              <Lucide.ShoppingBag size={48} color={Colors.border} />
-              <Text style={styles.emptyMsg}>No menu items found</Text>
-            </View>
+            <EmptyState
+              icon={UtensilsCrossed}
+              title={hasFilter ? 'No dishes match' : 'Your menu is empty'}
+              message={hasFilter ? 'Try a different search or category.' : 'Add your first dish to start building the menu.'}
+              actionLabel={hasFilter ? 'Clear filters' : 'Add dish'}
+              onAction={hasFilter ? resetFilters : handleAdd}
+            />
           }
         />
       )}
-    </SafeAreaView>
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
-  topSection: {
-    backgroundColor: Colors.white,
-    paddingTop: Platform.OS === 'ios' ? 12 : (StatusBar.currentHeight ? StatusBar.currentHeight + 12 : 36),
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
-  },
-  header: {
-    paddingHorizontal: 18,
-    marginBottom: 16,
-  },
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  backBtn: {
-    width: 38,
-    height: 38,
+  container: { flex: 1, backgroundColor: Colors.background },
+  addBtn: {
+    width: 44,
+    height: 44,
     borderRadius: Radii.md,
-    backgroundColor: Colors.background,
-    justifyContent: 'center',
     alignItems: 'center',
-    marginRight: 12,
+    justifyContent: 'center',
+    backgroundColor: Colors.primary,
+    ...Shadows.brandGlow,
+  },
+  searchRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12 },
+  exportBtn: {
+    width: 48,
+    height: 48,
+    borderRadius: Radii.lg,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.surface,
     borderWidth: 1,
     borderColor: Colors.border,
-  },
-  title: {
-    fontSize: 22,
-    fontWeight: '800',
-    color: Colors.text,
-    letterSpacing: -0.4,
-  },
-  subtitle: {
-    fontSize: 12,
-    color: Colors.textSecondary,
-    marginTop: 1,
-  },
-  addButton: {
-    width: 38,
-    height: 38,
-    borderRadius: Radii.md,
-    backgroundColor: Colors.primary,
-    justifyContent: 'center',
-    alignItems: 'center',
     ...Shadows.small,
   },
-  searchBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.background,
-    marginHorizontal: 18,
-    paddingHorizontal: 14,
-    borderRadius: Radii.md,
-    height: 44,
-    gap: 8,
-    marginBottom: 14,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  searchInput: {
-    flex: 1,
-    fontSize: 14,
-    color: Colors.text,
-  },
-  catScroll: {
-    marginBottom: 14,
-  },
-  catContent: {
-    paddingHorizontal: 18,
-    gap: 8,
-  },
-  catPill: {
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    borderRadius: Radii.pill,
-    backgroundColor: Colors.background,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  activeCatPill: {
-    backgroundColor: Colors.primary,
-    borderColor: Colors.primary,
-  },
-  catText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: Colors.textSecondary,
-  },
-  activeCatText: {
-    color: Colors.white,
-    fontWeight: '700',
-  },
-  scrollContent: {
-    padding: 18,
-    paddingBottom: 40,
-  },
-  itemCard: {
-    flexDirection: 'row',
-    backgroundColor: Colors.white,
-    borderRadius: Radii.xl,
-    padding: 14,
-    marginBottom: 10,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  itemIconContainer: {
-    width: 40,
-    height: 40,
-    borderRadius: Radii.md,
-    backgroundColor: Colors.surfaceSubtle,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 12,
-  },
-  itemInfo: {
-    flex: 1,
-  },
-  itemName: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: Colors.text,
-    marginBottom: 2,
-  },
-  itemType: {
-    fontSize: 10,
-    fontWeight: '600',
-    color: Colors.textSecondary,
-    backgroundColor: Colors.surfaceSubtle,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: Radii.sm,
-    alignSelf: 'flex-start',
-    marginBottom: 2,
-  },
-  itemPrice: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: Colors.primaryDark,
-  },
-  actionContainer: {
-    alignItems: 'center',
-    marginLeft: 8,
-    gap: 2,
-  },
-  statusLabel: {
-    fontSize: 9,
-    fontWeight: '800',
-  },
-  centerBox: {
-    flex: 1,
-    paddingVertical: 60,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  emptyMsg: {
-    marginTop: 12,
-    fontSize: 13,
-    color: Colors.textTertiary,
-    fontWeight: '600',
-  },
+  chipScroll: { marginHorizontal: -Spacing.screen },
+  chipRow: { gap: 8, paddingHorizontal: Spacing.screen, paddingTop: 12 },
+  // Bottom padding clears the floating tab bar.
+  listContent: { padding: Spacing.screen, paddingBottom: 112, flexGrow: 1 },
 });
 
 export default StockScreen;

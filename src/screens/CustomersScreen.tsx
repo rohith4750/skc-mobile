@@ -1,49 +1,69 @@
 import React, { useState, useCallback, useMemo } from 'react';
+import { StyleSheet, View, Text, FlatList, RefreshControl, Alert, Pressable } from 'react-native';
 import {
-  StyleSheet,
-  View,
-  Text,
-  FlatList,
-  TouchableOpacity,
-  ActivityIndicator,
-  RefreshControl,
-  SafeAreaView,
-  TextInput,
-  Alert,
-  Linking,
-  Platform,
-  StatusBar
-} from 'react-native';
-import * as Lucide from 'lucide-react-native';
-import { Colors, Shadows, Radii } from '../theme/colors';
-import { useGetCustomersQuery, Customer } from '../services/customerApi';
+  Plus,
+  Phone,
+  MapPin,
+  MessageCircle,
+  ClipboardList,
+  MoreVertical,
+  Users,
+  SearchX,
+  AlertTriangle,
+  Mail,
+} from 'lucide-react-native';
+import { Colors, Radii, Shadows, Spacing } from '../theme/colors';
+import { useGetCustomersQuery, useDeleteCustomerMutation, Customer } from '../services/customerApi';
+import { useAuth } from '../services/AuthContext';
+import { hasPermission, Permissions } from '../utils/rbac';
+import { useToast } from '../components/Toast';
+import {
+  Avatar,
+  EmptyState,
+  PressableScale,
+  ScreenHeader,
+  SearchBar,
+  SkeletonCard,
+} from '../components/ui';
+import { openDialer, openWhatsApp } from '../components/customers/contactActions';
 
 const CustomersScreen = ({ navigation }: any) => {
+  const { user } = useAuth();
+  const { showToast } = useToast();
   const [searchQuery, setSearchQuery] = useState('');
 
-  const { 
-    data: customers = [], 
-    isLoading, 
-    isFetching, 
-    refetch 
+  const {
+    data: customers = [],
+    isLoading,
+    isFetching,
+    error,
+    refetch,
   } = useGetCustomersQuery(undefined, {
-    refetchOnMountOrArgChange: true
+    refetchOnMountOrArgChange: true,
   });
+  const [deleteCustomer] = useDeleteCustomerMutation();
+
+  // The Orders tab only exists for roles that can see it (see navigation/index.tsx).
+  const canViewOrders = hasPermission(user?.role, Permissions.VIEW_ORDERS_TAB);
+  // Supervisors can look up customers but not add, edit or delete them
+  const canManage = hasPermission(user?.role, Permissions.MANAGE_CUSTOMERS);
 
   const onRefresh = useCallback(() => {
     refetch();
   }, [refetch]);
 
-  const handleSearch = useCallback((text: string) => {
-    setSearchQuery(text);
-  }, []);
-
   const filteredCustomers = useMemo(() => {
-    return customers.filter(customer => {
-      const query = searchQuery.toLowerCase();
+    const query = searchQuery.toLowerCase().trim();
+    if (!query) return customers;
+    const queryDigits = query.replace(/\D/g, '');
+    return customers.filter((customer) => {
+      const phoneDigits = (customer.phone || '').replace(/\D/g, '');
       return (
         customer.name?.toLowerCase().includes(query) ||
-        customer.phone?.toLowerCase().includes(query)
+        customer.phone?.toLowerCase().includes(query) ||
+        (queryDigits.length >= 3 && phoneDigits.includes(queryDigits)) ||
+        customer.address?.toLowerCase().includes(query) ||
+        (customer as any).email?.toLowerCase().includes(query)
       );
     });
   }, [customers, searchQuery]);
@@ -56,350 +76,309 @@ const CustomersScreen = ({ navigation }: any) => {
     navigation.navigate('CustomerForm');
   }, [navigation]);
 
-  const handleCall = useCallback((phone: string) => {
-    Linking.openURL(`tel:${phone}`);
-  }, []);
-
-  const handleViewOrders = useCallback((id: string) => {
-    navigation.navigate('Orders', { customerId: id });
+  const handleBack = useCallback(() => {
+    if (navigation.canGoBack()) navigation.goBack();
+    else navigation.navigate('Home');
   }, [navigation]);
 
+  const handleCall = useCallback(async (phone?: string) => {
+    if (!phone) return;
+    const ok = await openDialer(phone);
+    if (!ok) showToast('Could not open the phone dialer', 'error');
+  }, [showToast]);
+
+  const handleWhatsApp = useCallback(async (customer: Customer) => {
+    if (!customer.phone) return;
+    const ok = await openWhatsApp(customer.phone);
+    if (!ok) showToast('Could not open WhatsApp', 'error');
+  }, [showToast]);
+
+  const handleViewOrders = useCallback((id: string) => {
+    navigation.navigate('Orders', { screen: 'OrdersHome', params: { customerId: id } });
+  }, [navigation]);
+
+  const confirmDelete = useCallback((customer: Customer) => {
+    Alert.alert(
+      'Delete customer',
+      `Delete ${customer.name || 'this customer'}? This cannot be undone.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await deleteCustomer(customer.id).unwrap();
+              showToast('Customer deleted', 'success');
+            } catch (err: any) {
+              // The server refuses to delete customers that still have orders and explains why in `details`.
+              const msg = err?.data?.details || err?.data?.error || 'Failed to delete customer';
+              Alert.alert('Could not delete', msg);
+            }
+          },
+        },
+      ]
+    );
+  }, [deleteCustomer, showToast]);
+
+  const openMenu = useCallback((customer: Customer) => {
+    Alert.alert(customer.name || 'Customer', customer.phone || undefined, [
+      { text: 'Edit details', onPress: () => handleEdit(customer) },
+      ...(canViewOrders ? [{ text: 'View orders', onPress: () => handleViewOrders(customer.id) }] : []),
+      { text: 'Delete customer', style: 'destructive' as const, onPress: () => confirmDelete(customer) },
+      { text: 'Cancel', style: 'cancel' as const },
+    ]);
+  }, [canViewOrders, confirmDelete, handleEdit, handleViewOrders]);
+
   const renderCustomerItem = ({ item }: { item: Customer }) => {
+    const hasPhone = !!item.phone?.trim();
+    const email = (item as any).email as string | undefined;
     return (
-      <View style={[styles.customerCard, Shadows.small]}>
-        <View style={styles.cardHeader}>
-          <View style={styles.avatar}>
-            <Text style={styles.avatarText}>{item.name?.charAt(0).toUpperCase() || 'C'}</Text>
-          </View>
-          <View style={styles.headerInfo}>
-            <Text style={styles.customerName}>{item.name}</Text>
-            <View style={styles.phoneTag}>
-               <Lucide.Phone size={10} color={Colors.textTertiary} />
-               <Text style={styles.customerPhone}>{item.phone || 'No Mobile'}</Text>
+      <PressableScale
+        style={styles.card}
+        onPress={canManage ? () => handleEdit(item) : undefined}
+        scaleTo={canManage ? 0.985 : 1}
+        accessibilityLabel={canManage ? `Edit ${item.name}` : item.name}
+      >
+        <View style={styles.cardTop}>
+          <Avatar name={item.name} size={46} />
+          <View style={styles.cardInfo}>
+            <Text style={styles.name} numberOfLines={1}>{item.name || 'Unnamed customer'}</Text>
+            <View style={styles.metaRow}>
+              <Phone size={13} color={Colors.textTertiary} strokeWidth={2.2} />
+              <Text style={[styles.metaText, !hasPhone && styles.metaMissing]} numberOfLines={1}>
+                {hasPhone ? item.phone : 'No phone number'}
+              </Text>
             </View>
           </View>
-          <View style={styles.actionRow}>
-            <TouchableOpacity 
-              style={styles.circleBtn}
-              onPress={() => handleEdit(item)}
-              activeOpacity={0.7}
-            >
-              <Lucide.Edit2 size={14} color={Colors.primary} />
-            </TouchableOpacity>
-            <TouchableOpacity 
-              style={styles.circleBtn}
-              onPress={() => Alert.alert('Delete', 'Delete feature migration in progress...')}
-              activeOpacity={0.7}
-            >
-              <Lucide.Trash2 size={14} color={Colors.error} />
-            </TouchableOpacity>
+          {canManage && (
+          <Pressable
+            onPress={() => openMenu(item)}
+            style={({ pressed }) => [styles.menuBtn, pressed && { backgroundColor: Colors.surfaceSubtle }]}
+            accessibilityRole="button"
+            accessibilityLabel={`More actions for ${item.name}`}
+            hitSlop={4}
+          >
+            <MoreVertical size={20} color={Colors.textSecondary} />
+          </Pressable>
+          )}
+        </View>
+
+        <View style={styles.details}>
+          <View style={styles.detailRow}>
+            <MapPin size={14} color={Colors.textTertiary} strokeWidth={2.2} style={styles.detailIcon} />
+            <Text style={[styles.detailText, !item.address && styles.metaMissing]} numberOfLines={2}>
+              {item.address || 'No address saved'}
+            </Text>
           </View>
+          {!!email && (
+            <View style={styles.detailRow}>
+              <Mail size={14} color={Colors.textTertiary} strokeWidth={2.2} style={styles.detailIcon} />
+              <Text style={styles.detailText} numberOfLines={1}>{email}</Text>
+            </View>
+          )}
         </View>
 
-        <View style={styles.cardContent}>
-           <View style={styles.infoBox}>
-              <Lucide.MapPin size={12} color={Colors.textTertiary} />
-              <Text style={styles.addressText} numberOfLines={1}>{item.address || 'No address provided'}</Text>
-           </View>
+        <View style={styles.actions}>
+          <ActionButton
+            icon={Phone}
+            label="Call"
+            tint={Colors.primary}
+            bg={Colors.primaryLight}
+            disabled={!hasPhone}
+            onPress={() => handleCall(item.phone)}
+          />
+          <ActionButton
+            icon={MessageCircle}
+            label="WhatsApp"
+            tint={Colors.success}
+            bg={Colors.successLight}
+            disabled={!hasPhone}
+            onPress={() => handleWhatsApp(item)}
+          />
+          {canViewOrders && (
+            <ActionButton
+              icon={ClipboardList}
+              label="Orders"
+              tint={Colors.text}
+              bg={Colors.surfaceSubtle}
+              onPress={() => handleViewOrders(item.id)}
+            />
+          )}
         </View>
-
-        <View style={styles.cardFooter}>
-           <TouchableOpacity 
-             style={styles.secondaryBtn}
-             onPress={() => item.phone && handleCall(item.phone)}
-             activeOpacity={0.8}
-           >
-              <Lucide.Phone size={14} color={Colors.white} />
-              <Text style={styles.btnTextWhite}>Call</Text>
-           </TouchableOpacity>
-           
-           <TouchableOpacity 
-             style={styles.primaryBtn}
-             onPress={() => handleViewOrders(item.id)}
-             activeOpacity={0.7}
-           >
-              <Lucide.History size={14} color={Colors.primaryDark} />
-              <Text style={styles.btnTextPrimary}>Orders</Text>
-           </TouchableOpacity>
-        </View>
-      </View>
+      </PressableScale>
     );
   };
 
-  return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.topSection}>
-        <View style={styles.headerTitleRow}>
-          <TouchableOpacity 
-            onPress={() => navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Home')}
-            style={styles.backBtn}
-            activeOpacity={0.7}
-          >
-            <Lucide.ArrowLeft size={20} color={Colors.text} />
-          </TouchableOpacity>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.screenTitle}>Clients</Text>
-            <Text style={styles.screenSub}>{customers.length} contacts saved</Text>
-          </View>
-          <TouchableOpacity 
-            style={styles.addBtn}
-            onPress={handleAdd}
-            activeOpacity={0.8}
-          >
-            <Lucide.Plus size={18} color={Colors.white} />
-          </TouchableOpacity>
-        </View>
+  const isSearching = searchQuery.trim().length > 0;
+  const subtitle = isLoading
+    ? 'Loading…'
+    : isSearching
+    ? `${filteredCustomers.length} of ${customers.length} customers`
+    : `${customers.length} ${customers.length === 1 ? 'customer' : 'customers'} saved`;
 
-        <View style={styles.searchContainer}>
-          <Lucide.Search size={18} color={Colors.textTertiary} />
-          <TextInput
-            style={styles.searchInput}
-            placeholder="Search name or phone..."
-            value={searchQuery}
-            onChangeText={handleSearch}
-            placeholderTextColor={Colors.textTertiary}
-          />
-        </View>
-      </View>
+  return (
+    <View style={styles.container}>
+      <ScreenHeader
+        title="Customers"
+        subtitle={subtitle}
+        onBack={navigation.canGoBack() ? handleBack : undefined}
+        right={
+          canManage ? (
+            <PressableScale style={styles.newBtn} onPress={handleAdd} accessibilityLabel="Add customer">
+              <Plus size={18} color={Colors.white} strokeWidth={2.6} />
+              <Text style={styles.newBtnText}>New</Text>
+            </PressableScale>
+          ) : undefined
+        }
+      >
+        <SearchBar
+          style={styles.search}
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+          placeholder="Search name, phone or area"
+        />
+      </ScreenHeader>
 
       {isLoading ? (
-        <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color={Colors.primary} />
+        <View style={styles.list}>
+          {[0, 1, 2, 3].map((i) => <SkeletonCard key={i} />)}
         </View>
+      ) : error && customers.length === 0 ? (
+        <EmptyState
+          icon={AlertTriangle}
+          title="Couldn't load customers"
+          message="Check your connection and try again."
+          actionLabel="Retry"
+          onAction={onRefresh}
+        />
       ) : (
         <FlatList
           data={filteredCustomers}
           renderItem={renderCustomerItem}
           keyExtractor={(item) => item.id}
-          contentContainerStyle={styles.listArea}
+          contentContainerStyle={styles.list}
           showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           refreshControl={
-            <RefreshControl refreshing={isFetching} onRefresh={onRefresh} tintColor={Colors.primary} />
+            <RefreshControl refreshing={isFetching && !isLoading} onRefresh={onRefresh} tintColor={Colors.primary} colors={[Colors.primary]} />
           }
           ListEmptyComponent={
-            <View style={styles.emptyContainer}>
-              <Lucide.User size={48} color={Colors.border} />
-              <Text style={styles.emptyTitle}>No Contacts Found</Text>
-              <Text style={styles.emptyBody}>Try a different search query or add a new client.</Text>
-            </View>
+            isSearching ? (
+              <EmptyState
+                icon={SearchX}
+                title="No matches"
+                message={`No customer matches "${searchQuery.trim()}".`}
+                actionLabel="Clear search"
+                onAction={() => setSearchQuery('')}
+              />
+            ) : (
+              <EmptyState
+                icon={Users}
+                title="No customers yet"
+                message="Customers you add will appear here with quick call and WhatsApp actions."
+                actionLabel={canManage ? 'Add customer' : undefined}
+                onAction={handleAdd}
+              />
+            )
           }
         />
       )}
-    </SafeAreaView>
+    </View>
   );
 };
 
+const ActionButton = ({
+  icon: Icon,
+  label,
+  tint,
+  bg,
+  onPress,
+  disabled,
+}: {
+  icon: any;
+  label: string;
+  tint: string;
+  bg: string;
+  onPress: () => void;
+  disabled?: boolean;
+}) => (
+  <PressableScale
+    style={[styles.actionBtn, { backgroundColor: bg }]}
+    onPress={onPress}
+    disabled={disabled}
+    scaleTo={0.95}
+    accessibilityLabel={label}
+  >
+    <Icon size={15} color={tint} strokeWidth={2.3} />
+    <Text style={[styles.actionText, { color: tint }]} numberOfLines={1}>{label}</Text>
+  </PressableScale>
+);
+
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
-  topSection: {
-    backgroundColor: Colors.white,
-    paddingTop: Platform.OS === 'ios' ? 12 : (StatusBar.currentHeight ? StatusBar.currentHeight + 12 : 36),
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
-  },
-  headerTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 18,
-    marginBottom: 16,
-  },
-  backBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: Radii.md,
-    backgroundColor: Colors.background,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 12,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  screenTitle: {
-    fontSize: 22,
-    fontWeight: '800',
-    color: Colors.text,
-    letterSpacing: -0.4,
-  },
-  screenSub: {
-    fontSize: 12,
-    color: Colors.textSecondary,
-    marginTop: 1,
-  },
-  addBtn: {
-    backgroundColor: Colors.primary,
-    width: 38,
-    height: 38,
-    borderRadius: Radii.md,
-    justifyContent: 'center',
-    alignItems: 'center',
-    ...Shadows.small,
-  },
-  searchContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.background,
-    marginHorizontal: 18,
-    paddingHorizontal: 14,
-    borderRadius: Radii.md,
-    height: 44,
-    marginBottom: 16,
-    gap: 8,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  searchInput: {
-    flex: 1,
-    fontSize: 14,
-    color: Colors.text,
-  },
-  listArea: {
-    padding: 18,
-    paddingBottom: 40,
-  },
-  customerCard: {
-    backgroundColor: Colors.white,
-    borderRadius: Radii.xl,
-    padding: 14,
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  cardHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  avatar: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: Colors.primaryLight,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  avatarText: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: Colors.primaryDark,
-  },
-  headerInfo: {
-    flex: 1,
-    marginLeft: 12,
-  },
-  customerName: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: Colors.text,
-  },
-  phoneTag: {
+  container: { flex: 1, backgroundColor: Colors.background },
+
+  newBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    marginTop: 2,
-  },
-  customerPhone: {
-    fontSize: 11,
-    color: Colors.textTertiary,
-    fontWeight: '500',
-  },
-  actionRow: {
-    flexDirection: 'row',
-    gap: 6,
-  },
-  circleBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: Radii.sm,
-    backgroundColor: Colors.background,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: Colors.borderLight,
-  },
-  cardContent: {
-    marginBottom: 12,
-  },
-  infoBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.background,
-    padding: 8,
-    borderRadius: Radii.md,
-    gap: 6,
-    borderWidth: 1,
-    borderColor: Colors.borderLight,
-  },
-  addressText: {
-    fontSize: 12,
-    color: Colors.textSecondary,
-    flex: 1,
-  },
-  cardFooter: {
-    flexDirection: 'row',
-    gap: 8,
-    borderTopWidth: 1,
-    borderTopColor: Colors.borderLight,
-    paddingTop: 12,
-  },
-  primaryBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    backgroundColor: Colors.primaryLight,
-    height: 38,
-    borderRadius: Radii.md,
-  },
-  secondaryBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
+    height: 44,
+    paddingHorizontal: 16,
+    borderRadius: Radii.pill,
     backgroundColor: Colors.primary,
-    height: 38,
-    borderRadius: Radii.md,
+    ...Shadows.brandGlow,
+  },
+  newBtnText: { color: Colors.white, fontWeight: '800', fontSize: 14 },
+  search: { marginTop: 12 },
+
+  list: { padding: Spacing.screen, paddingBottom: 32, flexGrow: 1 },
+
+  card: {
+    backgroundColor: Colors.surface,
+    borderRadius: Radii.xl,
+    padding: Spacing.lg,
+    marginBottom: Spacing.md,
     ...Shadows.small,
   },
-  btnTextWhite: {
-    color: Colors.white,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  btnTextPrimary: {
-    color: Colors.primaryDark,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingVertical: 60,
-  },
-  emptyContainer: {
-    flex: 1,
+  cardTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  cardInfo: { flex: 1, minWidth: 0 },
+  name: { fontSize: 16, fontWeight: '700', color: Colors.text, letterSpacing: -0.2 },
+  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 3 },
+  metaText: { flex: 1, fontSize: 13, fontWeight: '500', color: Colors.textSecondary },
+  metaMissing: { color: Colors.textTertiary, fontStyle: 'italic' },
+  menuBtn: {
+    width: 44,
+    height: 44,
+    marginRight: -10,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 60,
   },
-  emptyTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: Colors.text,
+
+  details: {
     marginTop: 12,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: Colors.borderLight,
+    gap: 6,
   },
-  emptyBody: {
-    fontSize: 12,
-    color: Colors.textTertiary,
-    textAlign: 'center',
-    marginTop: 4,
-    paddingHorizontal: 30,
+  detailRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
+  detailIcon: { marginTop: 2 },
+  detailText: { flex: 1, fontSize: 13, color: Colors.textSecondary, lineHeight: 18 },
+
+  actions: { flexDirection: 'row', gap: Spacing.sm, marginTop: 14 },
+  actionBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    height: 44,
+    paddingHorizontal: 4,
+    borderRadius: Radii.md,
   },
+  actionText: { fontSize: 13, fontWeight: '700', flexShrink: 1 },
 });
 
 export default CustomersScreen;

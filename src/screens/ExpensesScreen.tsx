@@ -1,92 +1,65 @@
 import React, { useState, useCallback, useMemo, useEffect } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
-import {
-  StyleSheet,
-  View,
-  Text,
-  FlatList,
-  TouchableOpacity,
-  ActivityIndicator,
-  RefreshControl,
-  SafeAreaView,
-  TextInput,
-  Modal,
-  ScrollView,
-  Alert,
-  Platform,
-  StatusBar
-} from 'react-native';
-import {
-  ArrowLeft,
-  Plus,
-  Search,
-  Filter,
-  Trash2,
-  Edit3,
-  X,
-  Calendar as CalendarIcon,
-  Tag,
-  User,
-  CheckCircle2,
-  DollarSign,
-  TrendingDown,
-  Clock,
-  Layers,
-  ChevronDown,
-  Users,
-  Utensils,
-  Truck,
-  Flame,
-  Store,
-  Package,
-} from 'lucide-react-native';
-import DateTimePicker from '@react-native-community/datetimepicker';
-import { Colors, Shadows, Radii } from '../theme/colors';
+import { StyleSheet, View, Text, SectionList, RefreshControl, ScrollView, Alert, Pressable } from 'react-native';
+import { AlertTriangle, CalendarDays, Layers, Plus, Wallet, X } from 'lucide-react-native';
+import { Colors, Radii, Shadows, Spacing, Typography } from '../theme/colors';
 import { useToast } from '../components/Toast';
-import { 
-  useGetExpensesQuery, 
-  useCreateExpenseMutation, 
-  useUpdateExpenseMutation, 
-  useDeleteExpenseMutation 
+import {
+  Chip,
+  EmptyState,
+  IconButton,
+  PressableScale,
+  ScreenHeader,
+  SearchBar,
+  SkeletonCard,
+  Skeleton,
+  formatINRCompact,
+} from '../components/ui';
+import {
+  useGetExpensesQuery,
+  useCreateExpenseMutation,
+  useUpdateExpenseMutation,
+  useDeleteExpenseMutation,
 } from '../services/adminApi';
 import { useGetOrdersQuery } from '../services/orderApi';
+import ExpenseCard from '../components/expenses/ExpenseCard';
+import ExpenseSummary, { CategoryTotal } from '../components/expenses/ExpenseSummary';
+import ExpenseFormSheet, { ExpenseFormValues, emptyExpenseForm } from '../components/expenses/ExpenseFormSheet';
+import EventFilterSheet from '../components/expenses/EventFilterSheet';
+import {
+  EXPENSE_CATEGORIES,
+  PERIODS,
+  PeriodId,
+  categoryKey,
+  dayKey,
+  dayLabel,
+  getCategoryMeta,
+  getExpenseAmounts,
+  getExpenseId,
+  getExpenseOrderId,
+  getOrderLabel,
+  isInPeriod,
+  matchesOrder,
+} from '../components/expenses/expenseMeta';
 
-const EXPENSE_CATEGORIES = [
-  { id: 'all', label: 'All Categories' },
-  { id: 'supervisor', label: '👥 Supervisor' },
-  { id: 'chef', label: '🍳 Chef' },
-  { id: 'labours', label: '👷 Labours' },
-  { id: 'boys', label: '👦 Boys' },
-  { id: 'transport', label: '🚚 Transport' },
-  { id: 'gas', label: '🔥 Gas & Fuel' },
-  { id: 'pan', label: '🍃 Pan' },
-  { id: 'store', label: '🏪 Store' },
-  { id: 'other', label: '📦 Other' },
-];
-
-const getCategoryIcon = (category: string) => {
-  const cat = String(category || '').toLowerCase();
-  if (cat.includes('supervisor')) return <Users size={12} color={Colors.primaryDark} />;
-  if (cat.includes('chef')) return <Utensils size={12} color={Colors.primaryDark} />;
-  if (cat.includes('transport')) return <Truck size={12} color={Colors.primaryDark} />;
-  if (cat.includes('gas')) return <Flame size={12} color={Colors.primaryDark} />;
-  if (cat.includes('store')) return <Store size={12} color={Colors.primaryDark} />;
-  return <Package size={12} color={Colors.primaryDark} />;
-};
+/** Clears the bottom tab bar (plus a little breathing room) so the last card is never hidden. */
+const LIST_BOTTOM_PADDING = 112;
 
 const ExpensesScreen = ({ route, navigation }: any) => {
   const { showToast } = useToast();
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [selectedOrderId, setSelectedOrderId] = useState<string>('all');
+  const [period, setPeriod] = useState<PeriodId>('all');
   const [showOrderFilterModal, setShowOrderFilterModal] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
   // Queries & Mutations
-  const { 
-    data: expenses = [], 
-    isLoading: loadingExpenses, 
-    isFetching, 
-    refetch 
+  const {
+    data: expenses = [],
+    isLoading: loadingExpenses,
+    isError,
+    refetch,
   } = useGetExpensesQuery(undefined, { refetchOnMountOrArgChange: true });
 
   const { data: orders = [] } = useGetOrdersQuery();
@@ -95,90 +68,114 @@ const ExpensesScreen = ({ route, navigation }: any) => {
   const [updateExpense, { isLoading: isUpdating }] = useUpdateExpenseMutation();
   const [deleteExpense, { isLoading: isDeleting }] = useDeleteExpenseMutation();
 
-  // Modal Form State
+  // Form sheet state
   const [modalVisible, setModalVisible] = useState(false);
   const [editingExpenseId, setEditingExpenseId] = useState<string | null>(null);
-  const [formOrderId, setFormOrderId] = useState<string>('');
-  const [formCategory, setFormCategory] = useState<string>('supervisor');
-  const [formRecipient, setFormRecipient] = useState<string>('');
-  const [formAmount, setFormAmount] = useState<string>('');
-  const [formPaidAmount, setFormPaidAmount] = useState<string>('');
-  const [formPaymentStatus, setFormPaymentStatus] = useState<'paid' | 'pending' | 'partial'>('paid');
-  const [formPaymentDate, setFormPaymentDate] = useState<Date>(new Date());
-  const [formDescription, setFormDescription] = useState<string>('');
-  const [showDatePicker, setShowDatePicker] = useState<boolean>(false);
+  const [formInitial, setFormInitial] = useState<ExpenseFormValues>(() => emptyExpenseForm());
 
-  // Handle route params on mount / navigation (e.g. from OrderDetailScreen)
+  const openAddModal = useCallback((orderId: string = '') => {
+    setEditingExpenseId(null);
+    setFormInitial(emptyExpenseForm(orderId));
+    setModalVisible(true);
+  }, []);
+
+  const openEditModal = useCallback((expense: any) => {
+    const amount = Number(expense.amount) || 0;
+    setEditingExpenseId(getExpenseId(expense));
+    setFormInitial({
+      orderId: expense.orderId || expense.order?.id || '',
+      category: expense.category || 'other',
+      recipient: expense.recipient || '',
+      amount: expense.amount ? String(expense.amount) : '',
+      paidAmount:
+        expense.paidAmount !== undefined && expense.paidAmount !== null ? String(expense.paidAmount) : String(amount || ''),
+      paymentStatus: expense.paymentStatus || 'paid',
+      paymentDate: expense.paymentDate ? new Date(expense.paymentDate) : new Date(),
+      description: expense.description || expense.notes || '',
+    });
+    setModalVisible(true);
+  }, []);
+
+  // Close any open sheet when the user leaves the screen, so nothing is left floating on return.
+  // (Done on blur rather than focus: closing on focus raced with `openAddModal` from route params.)
   useFocusEffect(
     useCallback(() => {
-      setShowOrderFilterModal(false);
-      setModalVisible(false);
+      return () => {
+        setShowOrderFilterModal(false);
+        setModalVisible(false);
+      };
     }, [])
   );
+
+  // Route params from other screens, e.g. OrderDetail → { initialOrderId, openAddModal: true }
   useEffect(() => {
     if (route.params?.initialOrderId) {
       setSelectedOrderId(route.params.initialOrderId);
+      setPeriod('all');
     }
     if (route.params?.openAddModal) {
       openAddModal(route.params.initialOrderId || '');
     }
-  }, [route.params]);
+  }, [route.params, openAddModal]);
 
-  const onRefresh = useCallback(() => {
-    refetch();
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await refetch();
+    } finally {
+      setRefreshing(false);
+    }
   }, [refetch]);
 
-  const openAddModal = (orderId: string = '') => {
-    setEditingExpenseId(null);
-    setFormOrderId(orderId);
-    setFormCategory('supervisor');
-    setFormRecipient('');
-    setFormAmount('');
-    setFormPaidAmount('');
-    setFormPaymentStatus('paid');
-    setFormPaymentDate(new Date());
-    setFormDescription('');
-    setModalVisible(true);
-  };
+  /* ---------------- Save / delete ---------------- */
 
-  const openEditModal = (expense: any) => {
-    setEditingExpenseId(expense.id || expense._id);
-    setFormOrderId(expense.orderId || expense.order?.id || '');
-    setFormCategory(expense.category || 'other');
-    setFormRecipient(expense.recipient || '');
-    setFormAmount(expense.amount ? String(expense.amount) : '');
-    setFormPaidAmount(expense.paidAmount !== undefined ? String(expense.paidAmount) : String(expense.amount || ''));
-    setFormPaymentStatus(expense.paymentStatus || 'paid');
-    setFormPaymentDate(expense.paymentDate ? new Date(expense.paymentDate) : new Date());
-    setFormDescription(expense.description || expense.notes || '');
-    setModalVisible(true);
-  };
-
-  const handleSaveExpense = async () => {
-    if (!formAmount.trim() || isNaN(Number(formAmount)) || Number(formAmount) <= 0) {
+  const handleSaveExpense = async (values: ExpenseFormValues) => {
+    const amountText = values.amount.trim();
+    if (!amountText || isNaN(Number(amountText)) || Number(amountText) <= 0) {
       Alert.alert('Required', 'Please enter a valid expense amount');
       return;
+    }
+    const amount = parseFloat(amountText);
+
+    // The backend derives the status from paidAmount, so send a paid amount that matches the chosen status.
+    let paidAmount = amount;
+    if (values.paymentStatus === 'pending') {
+      paidAmount = 0;
+    } else if (values.paymentStatus === 'partial') {
+      const paidText = values.paidAmount.trim();
+      const paid = Number(paidText);
+      if (!paidText || isNaN(paid) || paid <= 0) {
+        Alert.alert('Required', 'Please enter how much has been paid so far');
+        return;
+      }
+      if (paid >= amount) {
+        Alert.alert('Check amounts', 'A partial payment must be less than the total amount. Choose "Paid" if it is fully paid.');
+        return;
+      }
+      paidAmount = paid;
     }
 
     try {
       const payload: any = {
-        category: formCategory,
-        recipient: formRecipient.trim() || undefined,
-        amount: parseFloat(formAmount),
-        paidAmount: formPaidAmount.trim() ? parseFloat(formPaidAmount) : parseFloat(formAmount),
-        paymentStatus: formPaymentStatus,
-        paymentDate: formPaymentDate.toISOString(),
-        description: formDescription.trim() || undefined,
+        category: values.category,
+        amount,
+        paidAmount,
+        paymentStatus: values.paymentStatus,
+        paymentDate: values.paymentDate.toISOString(),
       };
 
-      if (formOrderId) {
-        payload.orderId = formOrderId;
-      }
-
       if (editingExpenseId) {
+        // Send cleared text fields as '' (stored as null) so they can actually be removed on edit,
+        // and orderId: null so an expense can be detached from its event.
+        payload.recipient = values.recipient.trim();
+        payload.description = values.description.trim();
+        payload.orderId = values.orderId || null;
         await updateExpense({ id: editingExpenseId, ...payload }).unwrap();
         showToast('Expense updated successfully!', 'success');
       } else {
+        payload.recipient = values.recipient.trim() || undefined;
+        payload.description = values.description.trim() || undefined;
+        if (values.orderId) payload.orderId = values.orderId;
         await createExpense(payload).unwrap();
         showToast('Expense recorded successfully!', 'success');
       }
@@ -191,995 +188,435 @@ const ExpensesScreen = ({ route, navigation }: any) => {
     }
   };
 
-  const handleDeleteExpense = (id: string) => {
-    Alert.alert(
-      'Delete Expense',
-      'Are you sure you want to delete this expense record?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await deleteExpense(id).unwrap();
-              showToast('Expense deleted successfully', 'success');
-              refetch();
-            } catch (err) {
-              Alert.alert('Error', 'Failed to delete expense');
-            }
-          },
+  const handleDeleteExpense = (id: string, onDeleted?: () => void) => {
+    Alert.alert('Delete Expense', 'Are you sure you want to delete this expense record?', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await deleteExpense(id).unwrap();
+            showToast('Expense deleted successfully', 'success');
+            onDeleted?.();
+            refetch();
+          } catch (err) {
+            Alert.alert('Error', 'Failed to delete expense');
+          }
         },
-      ]
-    );
+      },
+    ]);
   };
 
-  // Filtered Expenses Logic
-  const filteredExpenses = useMemo(() => {
-    return expenses.filter(expense => {
-      // Category Filter
-      if (selectedCategory !== 'all' && expense.category?.toLowerCase() !== selectedCategory.toLowerCase()) {
-        return false;
-      }
-      // Order/Event Filter
-      if (selectedOrderId !== 'all') {
-        const expOrderId = expense.orderId || expense.order?.id || expense.order;
-        if (expOrderId !== selectedOrderId) return false;
-      }
-      // Search Query
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        const desc = (expense.description || '').toLowerCase();
-        const recip = (expense.recipient || '').toLowerCase();
-        const cat = (expense.category || '').toLowerCase();
-        const orderEvName = (expense.order?.eventName || '').toLowerCase();
-        const orderCliName = (expense.order?.customer?.name || '').toLowerCase();
-        return desc.includes(q) || recip.includes(q) || cat.includes(q) || orderEvName.includes(q) || orderCliName.includes(q);
+  /* ---------------- Filtering & metrics ---------------- */
+
+  const orderById = useMemo(() => {
+    const map: Record<string, any> = {};
+    orders.forEach((o: any) => {
+      map[o.id] = o;
+    });
+    return map;
+  }, [orders]);
+
+  const scopedOrderId = selectedOrderId !== 'all' ? selectedOrderId : undefined;
+
+  // Period + event + search (everything except category) — the category breakdown is built from this.
+  const scopedExpenses = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return expenses.filter((expense: any) => {
+      if (!isInPeriod(expense.paymentDate, period)) return false;
+      if (scopedOrderId && !matchesOrder(expense, scopedOrderId)) return false;
+      if (q) {
+        const linked = orderById[getExpenseOrderId(expense) || ''];
+        const haystack = [
+          expense.description,
+          expense.notes,
+          expense.recipient,
+          expense.category,
+          getCategoryMeta(expense.category).label,
+          expense.order?.eventName,
+          expense.order?.customer?.name,
+          linked?.eventName,
+          linked?.customer?.name,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        return haystack.includes(q);
       }
       return true;
     });
-  }, [expenses, selectedCategory, selectedOrderId, searchQuery]);
+  }, [expenses, period, scopedOrderId, searchQuery, orderById]);
 
-  // Overall Metrics Calculation
+  const filteredExpenses = useMemo(
+    () =>
+      selectedCategory === 'all'
+        ? scopedExpenses
+        : scopedExpenses.filter((e: any) => categoryKey(e.category) === selectedCategory),
+    [scopedExpenses, selectedCategory]
+  );
+
   const stats = useMemo(() => {
     let totalSpent = 0;
     let totalPaid = 0;
     let totalPending = 0;
-
-    filteredExpenses.forEach(exp => {
-      const amt = Number(exp.amount) || 0;
-      const pd = exp.paidAmount !== undefined ? Number(exp.paidAmount) : (exp.paymentStatus === 'paid' ? amt : 0);
-      totalSpent += amt;
-      totalPaid += pd;
-      totalPending += Math.max(0, amt - pd);
+    filteredExpenses.forEach((exp: any) => {
+      const { amount, paid, balance } = getExpenseAmounts(exp, scopedOrderId);
+      totalSpent += amount;
+      totalPaid += paid;
+      totalPending += balance;
     });
-
     return { totalSpent, totalPaid, totalPending, count: filteredExpenses.length };
-  }, [filteredExpenses]);
+  }, [filteredExpenses, scopedOrderId]);
 
-  const selectedOrderObj = useMemo(() => {
-    return orders.find(o => o.id === selectedOrderId);
-  }, [orders, selectedOrderId]);
+  const breakdown = useMemo(() => {
+    const map: Record<string, CategoryTotal> = {};
+    let total = 0;
+    scopedExpenses.forEach((exp: any) => {
+      const key = categoryKey(exp.category);
+      const { amount } = getExpenseAmounts(exp, scopedOrderId);
+      if (!map[key]) map[key] = { key, label: getCategoryMeta(exp.category).label, amount: 0, count: 0 };
+      map[key].amount += amount;
+      map[key].count += 1;
+      total += amount;
+    });
+    return { rows: Object.values(map).sort((a, b) => b.amount - a.amount), total };
+  }, [scopedExpenses, scopedOrderId]);
+
+  // Category chips: the standard set, plus any custom categories present in the data.
+  const categoryChips = useMemo(() => {
+    const counts: Record<string, number> = {};
+    scopedExpenses.forEach((e: any) => {
+      const k = categoryKey(e.category);
+      counts[k] = (counts[k] || 0) + 1;
+    });
+    const extra: { id: string; label: string; icon: any }[] = [];
+    expenses.forEach((e: any) => {
+      const k = categoryKey(e.category);
+      if (!EXPENSE_CATEGORIES.some((c) => c.id === k) && !extra.some((x) => x.id === k)) {
+        extra.push(getCategoryMeta(e.category));
+      }
+    });
+    return [...EXPENSE_CATEGORIES, ...extra].map((c) => ({ id: c.id, label: c.label, icon: c.icon, count: counts[c.id] || 0 }));
+  }, [expenses, scopedExpenses]);
+
+  const sections = useMemo(() => {
+    const sorted = [...filteredExpenses].sort((a: any, b: any) => {
+      const ta = a.paymentDate ? new Date(a.paymentDate).getTime() : -Infinity;
+      const tb = b.paymentDate ? new Date(b.paymentDate).getTime() : -Infinity;
+      return (isNaN(tb) ? -Infinity : tb) - (isNaN(ta) ? -Infinity : ta);
+    });
+    const groups: { key: string; title: string; total: number; data: any[] }[] = [];
+    sorted.forEach((exp: any) => {
+      const key = dayKey(exp.paymentDate);
+      let group = groups[groups.length - 1];
+      if (!group || group.key !== key) {
+        group = { key, title: dayLabel(key), total: 0, data: [] };
+        groups.push(group);
+      }
+      group.data.push(exp);
+      group.total += getExpenseAmounts(exp, scopedOrderId).amount;
+    });
+    return groups;
+  }, [filteredExpenses, scopedOrderId]);
+
+  const selectedOrderObj = scopedOrderId ? orderById[scopedOrderId] : undefined;
+  const selectedOrderLabel = selectedOrderObj ? getOrderLabel(selectedOrderObj) : 'Selected event';
+  const periodLabel = PERIODS.find((p) => p.id === period)?.label || 'All time';
+  const selectedCategoryLabel =
+    selectedCategory !== 'all' ? categoryChips.find((c) => c.id === selectedCategory)?.label || getCategoryMeta(selectedCategory).label : null;
+
+  const hasFilters = selectedCategory !== 'all' || selectedOrderId !== 'all' || period !== 'all' || !!searchQuery.trim();
+  const clearFilters = () => {
+    setSelectedCategory('all');
+    setSelectedOrderId('all');
+    setPeriod('all');
+    setSearchQuery('');
+  };
+
+  /* ---------------- Render ---------------- */
 
   const renderExpenseItem = ({ item }: { item: any }) => {
-    const expenseId = item.id || item._id;
-    const amount = Number(item.amount) || 0;
-    const paid = item.paidAmount !== undefined ? Number(item.paidAmount) : (item.paymentStatus === 'paid' ? amount : 0);
-    const balance = Math.max(0, amount - paid);
-
-    const linkedOrder = orders.find(o => o.id === (item.orderId || item.order?.id));
-    const eventTitle = linkedOrder ? (linkedOrder.eventName || linkedOrder.customer?.name || `Order #${linkedOrder.id.slice(-4)}`) : (item.order?.eventName || null);
+    const expenseId = getExpenseId(item);
+    const linkedOrder = orderById[getExpenseOrderId(item) || ''];
+    const eventTitle = scopedOrderId
+      ? null // already filtered to one event — don't repeat its name on every card
+      : linkedOrder
+        ? getOrderLabel(linkedOrder)
+        : item.order?.eventName || null;
 
     return (
-      <View style={[styles.expenseCard, Shadows.small]}>
-        <View style={styles.cardHeader}>
-          <View style={styles.categoryBadge}>
-            {getCategoryIcon(item.category)}
-            <Text style={styles.categoryText}>{String(item.category || 'OTHER').toUpperCase()}</Text>
-          </View>
-
-          <View style={styles.cardHeaderRight}>
-            <Text style={styles.expenseDate}>
-              {item.paymentDate ? new Date(item.paymentDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : 'No date'}
-            </Text>
-
-            <TouchableOpacity 
-              onPress={() => openEditModal(item)}
-              style={styles.actionIconBtn}
-              activeOpacity={0.7}
-            >
-              <Edit3 size={14} color={Colors.textSecondary} />
-            </TouchableOpacity>
-
-            <TouchableOpacity 
-              onPress={() => handleDeleteExpense(expenseId)}
-              style={styles.actionIconBtn}
-              activeOpacity={0.7}
-            >
-              <Trash2 size={14} color={Colors.error} />
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        {eventTitle && (
-          <View style={styles.eventBadgeRow}>
-            <Layers size={11} color={Colors.primaryDark} />
-            <Text style={styles.eventBadgeText} numberOfLines={1}>Event: {eventTitle}</Text>
-          </View>
-        )}
-
-        <View style={styles.mainInfo}>
-          <View style={styles.recipientRow}>
-            <User size={13} color={Colors.textTertiary} />
-            <Text style={styles.recipientName}>{item.recipient || 'Vendor / Staff'}</Text>
-          </View>
-          {item.description ? (
-            <Text style={styles.description} numberOfLines={2}>{item.description}</Text>
-          ) : null}
-        </View>
-
-        <View style={styles.cardFooter}>
-          <View style={styles.amountBox}>
-            <Text style={styles.amountLabel}>AMOUNT</Text>
-            <Text style={styles.amountValue}>₹{amount.toLocaleString('en-IN')}</Text>
-          </View>
-
-          <View style={styles.cardFooterRight}>
-            {balance > 0 ? (
-              <Text style={styles.dueText}>Due: ₹{balance.toLocaleString('en-IN')}</Text>
-            ) : null}
-            <View style={[
-              styles.statusBadge, 
-              { backgroundColor: item.paymentStatus === 'paid' ? Colors.successLight : item.paymentStatus === 'partial' ? Colors.warningLight : Colors.errorLight }
-            ]}>
-              <Text style={[
-                styles.statusText, 
-                { color: item.paymentStatus === 'paid' ? Colors.success : item.paymentStatus === 'partial' ? Colors.warning : Colors.error }
-              ]}>
-                {item.paymentStatus?.toUpperCase() || 'PAID'}
-              </Text>
-            </View>
-          </View>
-        </View>
-      </View>
+      <ExpenseCard
+        item={item}
+        amounts={getExpenseAmounts(item, scopedOrderId)}
+        eventTitle={eventTitle}
+        onEdit={() => openEditModal(item)}
+        onDelete={() => handleDeleteExpense(expenseId)}
+      />
     );
   };
 
-  return (
-    <SafeAreaView style={styles.container}>
-      {/* Header */}
-      <View style={styles.header}>
-        <View style={styles.titleRow}>
-          <TouchableOpacity 
-            onPress={() => navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Home')}
-            style={styles.backBtn}
-            activeOpacity={0.7}
+  const listHeader = (
+    <View>
+      {!!scopedOrderId && (
+        <View style={styles.eventBanner}>
+          <View style={styles.eventBannerIcon}>
+            <Layers size={16} color={Colors.primary} />
+          </View>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={styles.eventBannerLabel}>Showing expenses for</Text>
+            <Text style={styles.eventBannerTitle} numberOfLines={1}>{selectedOrderLabel}</Text>
+          </View>
+          <Pressable
+            onPress={() => setSelectedOrderId('all')}
+            style={styles.eventBannerClear}
+            hitSlop={4}
+            accessibilityRole="button"
+            accessibilityLabel="Show all events"
           >
-            <ArrowLeft size={20} color={Colors.text} />
-          </TouchableOpacity>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.title}>Event Expenses</Text>
-            <Text style={styles.subtitle}>{stats.count} expense records</Text>
-          </View>
-          <TouchableOpacity 
-            style={styles.addButton}
-            onPress={() => openAddModal()}
-            activeOpacity={0.8}
-          >
-            <Plus size={18} color={Colors.white} />
-          </TouchableOpacity>
+            <X size={16} color={Colors.primary} strokeWidth={2.4} />
+          </Pressable>
         </View>
+      )}
 
-        {/* Stats Bar */}
-        <View style={styles.statsContainer}>
-          <View style={styles.statBox}>
-            <Text style={styles.statLabel}>TOTAL SPENT</Text>
-            <Text style={styles.statVal}>₹{stats.totalSpent.toLocaleString('en-IN')}</Text>
-          </View>
-          <View style={styles.statDivider} />
-          <View style={styles.statBox}>
-            <Text style={styles.statLabel}>PAID</Text>
-            <Text style={[styles.statVal, { color: Colors.success }]}>₹{stats.totalPaid.toLocaleString('en-IN')}</Text>
-          </View>
-          <View style={styles.statDivider} />
-          <View style={styles.statBox}>
-            <Text style={styles.statLabel}>PENDING</Text>
-            <Text style={[styles.statVal, { color: stats.totalPending > 0 ? Colors.error : Colors.textSecondary }]}>
-              ₹{stats.totalPending.toLocaleString('en-IN')}
-            </Text>
-          </View>
-        </View>
+      <ExpenseSummary
+        heading={`${selectedCategoryLabel ? `${selectedCategoryLabel} · ` : 'Total spent · '}${periodLabel}`}
+        total={stats.totalSpent}
+        paid={stats.totalPaid}
+        pending={stats.totalPending}
+        count={stats.count}
+        breakdown={breakdown.rows}
+        breakdownTotal={breakdown.total}
+        selectedCategory={selectedCategory}
+        onSelectCategory={setSelectedCategory}
+      />
 
-        {/* Search & Event Filter Selector */}
-        <View style={styles.filterBarRow}>
-          <View style={styles.searchContainer}>
-            <Search size={16} color={Colors.textTertiary} />
-            <TextInput
-              style={styles.searchInput}
-              placeholder="Search category, recipient..."
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-              placeholderTextColor={Colors.textTertiary}
-            />
-            {searchQuery.length > 0 && (
-              <TouchableOpacity onPress={() => setSearchQuery('')} activeOpacity={0.7}>
-                <X size={16} color={Colors.textTertiary} />
-              </TouchableOpacity>
-            )}
-          </View>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.chipRow}
+        style={styles.chipScroller}
+      >
+        <Chip label="All" active={selectedCategory === 'all'} count={scopedExpenses.length} onPress={() => setSelectedCategory('all')} />
+        {categoryChips.map((c) => (
+          <Chip
+            key={c.id}
+            label={c.label}
+            icon={c.icon}
+            count={c.count}
+            active={selectedCategory === c.id}
+            onPress={() => setSelectedCategory(selectedCategory === c.id ? 'all' : c.id)}
+          />
+        ))}
+      </ScrollView>
+    </View>
+  );
 
-          <TouchableOpacity 
-            style={[styles.eventFilterBtn, selectedOrderId !== 'all' && styles.eventFilterBtnActive]}
-            onPress={() => setShowOrderFilterModal(true)}
-            activeOpacity={0.7}
-          >
-            <Layers size={14} color={selectedOrderId !== 'all' ? Colors.white : Colors.primaryDark} />
-            <Text style={[styles.eventFilterBtnText, selectedOrderId !== 'all' && styles.eventFilterBtnTextActive]} numberOfLines={1}>
-              {selectedOrderId === 'all' ? 'All Events' : (selectedOrderObj?.eventName || 'Selected Event')}
-            </Text>
-            <ChevronDown size={14} color={selectedOrderId !== 'all' ? Colors.white : Colors.primaryDark} />
-          </TouchableOpacity>
-        </View>
-
-        {/* Category Scroll Chips */}
-        <ScrollView 
-          horizontal 
-          showsHorizontalScrollIndicator={false} 
-          contentContainerStyle={styles.categoryScroll}
-        >
-          {EXPENSE_CATEGORIES.map(cat => {
-            const isSelected = selectedCategory === cat.id;
-            return (
-              <TouchableOpacity
-                key={cat.id}
-                onPress={() => setSelectedCategory(cat.id)}
-                style={[styles.categoryChip, isSelected && styles.categoryChipActive]}
-                activeOpacity={0.7}
-              >
-                <Text style={[styles.categoryChipText, isSelected && styles.categoryChipTextActive]}>
-                  {cat.label}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
+  const loadingView = (
+    <View style={styles.listContent}>
+      <View style={[styles.skeletonSummary, Shadows.small]}>
+        <Skeleton width="45%" height={12} />
+        <Skeleton width="65%" height={30} style={{ marginTop: 12 }} />
+        <Skeleton height={6} style={{ marginTop: 18 }} />
+        <Skeleton width="80%" height={12} style={{ marginTop: 16 }} />
       </View>
+      {[0, 1, 2].map((i) => (
+        <SkeletonCard key={i} />
+      ))}
+    </View>
+  );
 
-      {/* Expenses List */}
-      {loadingExpenses ? (
-        <View style={styles.centerContainer}>
-          <ActivityIndicator size="large" color={Colors.primary} />
-          <Text style={{ marginTop: 10, color: Colors.textSecondary, fontSize: 13 }}>Loading expense records...</Text>
+  return (
+    <View style={styles.container}>
+      <ScreenHeader
+        title="Expenses"
+        subtitle={`${stats.count} ${stats.count === 1 ? 'record' : 'records'} · ${formatINRCompact(stats.totalSpent)} · ${periodLabel}`}
+        onBack={() => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Home'))}
+        right={
+          <PressableScale
+            style={styles.addBtn}
+            onPress={() => openAddModal(scopedOrderId || '')}
+            accessibilityLabel="Record new expense"
+          >
+            <Plus size={18} color={Colors.white} strokeWidth={2.6} />
+            <Text style={styles.addBtnText}>Add</Text>
+          </PressableScale>
+        }
+      >
+        <View style={styles.searchRow}>
+          <SearchBar
+            style={{ flex: 1 }}
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            placeholder="Search expenses"
+          />
+          <IconButton
+            icon={Layers}
+            onPress={() => setShowOrderFilterModal(true)}
+            active={!!scopedOrderId}
+            accessibilityLabel="Filter by event"
+          />
         </View>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.periodRow}
+          style={{ marginHorizontal: -Spacing.screen }}
+        >
+          {PERIODS.map((p) => (
+            <Chip
+              key={p.id}
+              label={p.label}
+              icon={p.id === 'all' ? undefined : CalendarDays}
+              active={period === p.id}
+              onPress={() => setPeriod(p.id)}
+            />
+          ))}
+        </ScrollView>
+      </ScreenHeader>
+
+      {loadingExpenses ? (
+        loadingView
+      ) : isError && expenses.length === 0 ? (
+        <EmptyState
+          icon={AlertTriangle}
+          title="Couldn't load expenses"
+          message="Check your connection and try again."
+          actionLabel="Retry"
+          onAction={onRefresh}
+        />
       ) : (
-        <FlatList
-          data={filteredExpenses}
+        <SectionList
+          sections={sections}
           renderItem={renderExpenseItem}
-          keyExtractor={(item) => item.id || item._id || Math.random().toString()}
+          keyExtractor={(item, index) => String(getExpenseId(item) || index)}
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
+          stickySectionHeadersEnabled={false}
+          keyboardShouldPersistTaps="handled"
+          ListHeaderComponent={expenses.length > 0 ? listHeader : undefined}
+          renderSectionHeader={({ section }: any) => (
+            <View style={styles.dayHeader}>
+              <Text style={styles.dayTitle} numberOfLines={1}>{section.title}</Text>
+              <Text style={styles.dayMeta} numberOfLines={1}>
+                {section.data.length} · {formatINRCompact(section.total)}
+              </Text>
+            </View>
+          )}
           refreshControl={
-            <RefreshControl 
-              refreshing={isFetching} 
-              onRefresh={onRefresh} 
-              tintColor={Colors.primary} 
-            />
+            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.primary} colors={[Colors.primary]} />
           }
           ListEmptyComponent={
-            <View style={styles.centerContainer}>
-              <TrendingDown size={48} color={Colors.border} />
-              <Text style={styles.emptyText}>No expense records found</Text>
-              <TouchableOpacity
-                style={styles.emptyAddBtn}
-                onPress={() => openAddModal()}
-                activeOpacity={0.8}
-              >
-                <Plus size={16} color={Colors.white} style={{ marginRight: 6 }} />
-                <Text style={styles.emptyAddBtnText}>Record First Expense</Text>
-              </TouchableOpacity>
-            </View>
+            <EmptyState
+              icon={Wallet}
+              title={hasFilters ? 'No matching expenses' : 'No expenses yet'}
+              message={
+                hasFilters
+                  ? 'Try a different period, category or search.'
+                  : 'Record payments to supervisors, chefs, labour and vendors to track event costs.'
+              }
+              actionLabel={hasFilters ? 'Clear filters' : 'Record first expense'}
+              onAction={hasFilters ? clearFilters : () => openAddModal()}
+            />
           }
         />
       )}
 
-      {/* CREATE / EDIT EXPENSE MODAL */}
-      <Modal
+      <ExpenseFormSheet
         visible={modalVisible}
-        animationType="slide"
-        transparent={true}
-        onRequestClose={() => setModalVisible(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalContentContainer, Shadows.large]}>
-            <View style={styles.modalHeaderRow}>
-              <Text style={styles.modalTitle}>
-                {editingExpenseId ? 'Edit Expense Record' : 'Record New Expense'}
-              </Text>
-              <TouchableOpacity onPress={() => setModalVisible(false)} activeOpacity={0.7}>
-                <X size={20} color={Colors.text} />
-              </TouchableOpacity>
-            </View>
+        isEditing={!!editingExpenseId}
+        initial={formInitial}
+        orders={orders}
+        saving={isCreating || isUpdating}
+        deleting={isDeleting}
+        onClose={() => setModalVisible(false)}
+        onSubmit={handleSaveExpense}
+        onDelete={
+          editingExpenseId ? () => handleDeleteExpense(editingExpenseId, () => setModalVisible(false)) : undefined
+        }
+      />
 
-            <ScrollView style={{ maxHeight: 440 }} showsVerticalScrollIndicator={false}>
-              {/* Event / Order Attachment */}
-              <Text style={styles.formInputLabel}>Attach to Event (Optional)</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, marginBottom: 12 }}>
-                <TouchableOpacity
-                  onPress={() => setFormOrderId('')}
-                  style={[styles.orderChip, !formOrderId && styles.orderChipActive]}
-                  activeOpacity={0.7}
-                >
-                  <Text style={[styles.orderChipText, !formOrderId && styles.orderChipTextActive]}>General (No Event)</Text>
-                </TouchableOpacity>
-                {orders.map(ord => {
-                  const isSel = formOrderId === ord.id;
-                  const label = ord.eventName || ord.customer?.name || `Order #${ord.id.slice(-4)}`;
-                  return (
-                    <TouchableOpacity
-                      key={ord.id}
-                      onPress={() => setFormOrderId(ord.id)}
-                      style={[styles.orderChip, isSel && styles.orderChipActive]}
-                      activeOpacity={0.7}
-                    >
-                      <Text style={[styles.orderChipText, isSel && styles.orderChipTextActive]}>{label}</Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </ScrollView>
-
-              {/* Category Picker */}
-              <Text style={styles.formInputLabel}>Expense Category *</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, marginBottom: 12 }}>
-                {EXPENSE_CATEGORIES.filter(c => c.id !== 'all').map(cat => {
-                  const isSel = formCategory === cat.id;
-                  return (
-                    <TouchableOpacity
-                      key={cat.id}
-                      onPress={() => setFormCategory(cat.id)}
-                      style={[styles.categoryChip, isSel && styles.categoryChipActive]}
-                      activeOpacity={0.7}
-                    >
-                      <Text style={[styles.categoryChipText, isSel && styles.categoryChipTextActive]}>{cat.label}</Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </ScrollView>
-
-              {/* Recipient / Vendor Name */}
-              <Text style={styles.formInputLabel}>Recipient / Vendor Name</Text>
-              <TextInput
-                style={styles.formInput}
-                value={formRecipient}
-                onChangeText={setFormRecipient}
-                placeholder="e.g. Ramesh Supervisor / City Gas Depot"
-                placeholderTextColor={Colors.textTertiary}
-              />
-
-              {/* Amount & Paid Amount */}
-              <View style={{ flexDirection: 'row', gap: 10, marginBottom: 10 }}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.formInputLabel}>Total Amount (₹) *</Text>
-                  <TextInput
-                    style={styles.formInput}
-                    value={formAmount}
-                    keyboardType="numeric"
-                    onChangeText={(t) => {
-                      setFormAmount(t);
-                      if (!formPaidAmount || formPaidAmount === formAmount) {
-                        setFormPaidAmount(t);
-                      }
-                    }}
-                    placeholder="0.00"
-                    placeholderTextColor={Colors.textTertiary}
-                  />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.formInputLabel}>Paid Amount (₹)</Text>
-                  <TextInput
-                    style={styles.formInput}
-                    value={formPaidAmount}
-                    keyboardType="numeric"
-                    onChangeText={setFormPaidAmount}
-                    placeholder="0.00"
-                    placeholderTextColor={Colors.textTertiary}
-                  />
-                </View>
-              </View>
-
-              {/* Payment Status Buttons */}
-              <Text style={styles.formInputLabel}>Payment Status</Text>
-              <View style={styles.statusToggleRow}>
-                <TouchableOpacity
-                  style={[styles.statusToggleBtn, formPaymentStatus === 'paid' && styles.statusToggleBtnPaid]}
-                  onPress={() => setFormPaymentStatus('paid')}
-                  activeOpacity={0.7}
-                >
-                  <Text style={[styles.statusToggleText, formPaymentStatus === 'paid' && styles.statusToggleTextActive]}>Paid</Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[styles.statusToggleBtn, formPaymentStatus === 'partial' && styles.statusToggleBtnPartial]}
-                  onPress={() => setFormPaymentStatus('partial')}
-                  activeOpacity={0.7}
-                >
-                  <Text style={[styles.statusToggleText, formPaymentStatus === 'partial' && styles.statusToggleTextActive]}>Partial</Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[styles.statusToggleBtn, formPaymentStatus === 'pending' && styles.statusToggleBtnPending]}
-                  onPress={() => setFormPaymentStatus('pending')}
-                  activeOpacity={0.7}
-                >
-                  <Text style={[styles.statusToggleText, formPaymentStatus === 'pending' && styles.statusToggleTextActive]}>Pending</Text>
-                </TouchableOpacity>
-              </View>
-
-              {/* Payment Date */}
-              <Text style={styles.formInputLabel}>Expense Date</Text>
-              <TouchableOpacity
-                style={styles.datePickerBtn}
-                onPress={() => setShowDatePicker(true)}
-                activeOpacity={0.7}
-              >
-                <CalendarIcon size={16} color={Colors.primary} />
-                <Text style={styles.datePickerText}>{formPaymentDate.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</Text>
-              </TouchableOpacity>
-
-              {showDatePicker && (
-                <DateTimePicker
-                  value={formPaymentDate}
-                  mode="date"
-                  display={Platform.OS === 'ios' ? 'spinner' : 'default'}
-                  onChange={(event, date) => {
-                    setShowDatePicker(false);
-                    if (date) setFormPaymentDate(date);
-                  }}
-                />
-              )}
-
-              {/* Description / Notes */}
-              <Text style={styles.formInputLabel}>Description / Notes</Text>
-              <TextInput
-                style={[styles.formInput, { height: 70, textAlignVertical: 'top' }]}
-                value={formDescription}
-                multiline={true}
-                onChangeText={setFormDescription}
-                placeholder="Additional notes about this payment..."
-                placeholderTextColor={Colors.textTertiary}
-              />
-            </ScrollView>
-
-            <TouchableOpacity 
-              style={[styles.formSubmitBtn, (isCreating || isUpdating) && { opacity: 0.6 }]}
-              onPress={handleSaveExpense}
-              disabled={isCreating || isUpdating}
-              activeOpacity={0.8}
-            >
-              {isCreating || isUpdating ? (
-                <ActivityIndicator color={Colors.white} size="small" />
-              ) : (
-                <Text style={styles.formSubmitText}>
-                  {editingExpenseId ? 'Update Expense Record' : 'Save Expense Record'}
-                </Text>
-              )}
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
-
-      {/* EVENT FILTER SELECTION MODAL */}
-      <Modal
+      <EventFilterSheet
         visible={showOrderFilterModal}
-        animationType="fade"
-        transparent={true}
-        onRequestClose={() => setShowOrderFilterModal(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalContentContainer, Shadows.large]}>
-            <View style={styles.modalHeaderRow}>
-              <Text style={styles.modalTitle}>Filter Expenses by Event</Text>
-              <TouchableOpacity onPress={() => setShowOrderFilterModal(false)} activeOpacity={0.7}>
-                <X size={20} color={Colors.text} />
-              </TouchableOpacity>
-            </View>
-
-            <ScrollView style={{ maxHeight: 360 }}>
-              <TouchableOpacity
-                style={[styles.orderFilterRow, selectedOrderId === 'all' && styles.orderFilterRowSelected]}
-                onPress={() => {
-                  setSelectedOrderId('all');
-                  setShowOrderFilterModal(false);
-                }}
-                activeOpacity={0.7}
-              >
-                <Text style={[styles.orderFilterText, selectedOrderId === 'all' && styles.orderFilterTextSelected]}>
-                  🌐 All Expenses (Global View)
-                </Text>
-                {selectedOrderId === 'all' && <CheckCircle2 size={16} color={Colors.primary} />}
-              </TouchableOpacity>
-
-              {orders.map(ord => {
-                const isSel = selectedOrderId === ord.id;
-                return (
-                  <TouchableOpacity
-                    key={ord.id}
-                    style={[styles.orderFilterRow, isSel && styles.orderFilterRowSelected]}
-                    onPress={() => {
-                      setSelectedOrderId(ord.id);
-                      setShowOrderFilterModal(false);
-                    }}
-                    activeOpacity={0.7}
-                  >
-                    <View style={{ flex: 1 }}>
-                      <Text style={[styles.orderFilterText, isSel && styles.orderFilterTextSelected]}>
-                        {ord.eventName || ord.customer?.name || 'Event'}
-                      </Text>
-                      <Text style={styles.orderFilterSubtext}>
-                        Client: {ord.customer?.name || 'N/A'} • {ord.eventDate ? new Date(ord.eventDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) : 'No date'}
-                      </Text>
-                    </View>
-                    {isSel && <CheckCircle2 size={16} color={Colors.primary} />}
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-          </View>
-        </View>
-      </Modal>
-    </SafeAreaView>
+        orders={orders}
+        selectedOrderId={selectedOrderId}
+        onSelect={(id) => {
+          setSelectedOrderId(id);
+          setShowOrderFilterModal(false);
+        }}
+        onClose={() => setShowOrderFilterModal(false)}
+      />
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
-  centerContainer: {
-    flex: 1,
-    justifyContent: 'center',
+  container: { flex: 1, backgroundColor: Colors.background },
+
+  addBtn: {
+    flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 60,
+    gap: 4,
+    height: 44,
+    paddingHorizontal: 14,
+    borderRadius: Radii.pill,
+    backgroundColor: Colors.primary,
+    ...Shadows.brandGlow,
   },
-  header: {
+  addBtnText: { color: Colors.white, fontWeight: '800', fontSize: 14 },
+  searchRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12 },
+  periodRow: { gap: 8, paddingHorizontal: Spacing.screen, paddingTop: 12 },
+
+  listContent: { padding: Spacing.screen, paddingBottom: LIST_BOTTOM_PADDING, flexGrow: 1 },
+
+  eventBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 12,
+    marginBottom: Spacing.md,
+    borderRadius: Radii.lg,
+    backgroundColor: Colors.primaryLight,
+    borderWidth: 1,
+    borderColor: Colors.primarySoft,
+  },
+  eventBannerIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     backgroundColor: Colors.white,
-    paddingTop: Platform.OS === 'ios' ? 12 : (StatusBar.currentHeight ? StatusBar.currentHeight + 12 : 36),
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  eventBannerLabel: { ...Typography.caption, color: Colors.textSecondary },
+  eventBannerTitle: { ...Typography.bodyBold, color: Colors.primaryDark, marginTop: 1 },
+  eventBannerClear: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  chipScroller: { marginHorizontal: -Spacing.screen, marginBottom: 4 },
+  chipRow: { gap: 8, paddingHorizontal: Spacing.screen },
+
+  dayHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingTop: 16,
     paddingBottom: 10,
   },
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 18,
-    marginBottom: 12,
-  },
-  title: {
-    fontSize: 22,
-    fontWeight: '800',
-    color: Colors.text,
-    letterSpacing: -0.4,
-  },
-  subtitle: {
-    fontSize: 12,
-    color: Colors.textSecondary,
-    marginTop: 1,
-  },
-  backBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: Radii.md,
-    backgroundColor: Colors.background,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 12,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  addButton: {
-    backgroundColor: Colors.primary,
-    width: 38,
-    height: 38,
-    borderRadius: Radii.md,
-    justifyContent: 'center',
-    alignItems: 'center',
-    ...Shadows.small,
-  },
-  statsContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.background,
-    marginHorizontal: 18,
-    borderRadius: Radii.md,
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    marginBottom: 10,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  statBox: {
-    flex: 1,
-    alignItems: 'center',
-  },
-  statDivider: {
-    width: 1,
-    height: 24,
-    backgroundColor: Colors.border,
-  },
-  statLabel: {
-    fontSize: 9,
-    fontWeight: '700',
-    color: Colors.textTertiary,
-    letterSpacing: 0.5,
-  },
-  statVal: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: Colors.text,
-    marginTop: 2,
-  },
-  filterBarRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginHorizontal: 18,
-    gap: 8,
-    marginBottom: 8,
-  },
-  searchContainer: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.background,
-    paddingHorizontal: 10,
-    borderRadius: Radii.md,
-    height: 38,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  searchInput: {
-    flex: 1,
-    fontSize: 13,
-    color: Colors.text,
-    marginLeft: 6,
-  },
-  eventFilterBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: Colors.primaryLight,
-    paddingHorizontal: 10,
-    height: 38,
-    borderRadius: Radii.md,
-    maxWidth: 130,
-  },
-  eventFilterBtnActive: {
-    backgroundColor: Colors.primary,
-  },
-  eventFilterBtnText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: Colors.primaryDark,
-  },
-  eventFilterBtnTextActive: {
-    color: Colors.white,
-  },
-  categoryScroll: {
-    paddingHorizontal: 18,
-    gap: 6,
-  },
-  categoryChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: Radii.pill,
-    backgroundColor: Colors.background,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  categoryChipActive: {
-    backgroundColor: Colors.primary,
-    borderColor: Colors.primary,
-  },
-  categoryChipText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: Colors.textSecondary,
-  },
-  categoryChipTextActive: {
-    color: Colors.white,
-    fontWeight: '700',
-  },
-  listContent: {
-    padding: 18,
-    paddingBottom: 40,
-  },
-  expenseCard: {
-    backgroundColor: Colors.white,
+  dayTitle: { flex: 1, fontSize: 15, fontWeight: '800', color: Colors.text, letterSpacing: -0.2 },
+  dayMeta: { fontSize: 12.5, fontWeight: '700', color: Colors.textSecondary },
+
+  skeletonSummary: {
+    backgroundColor: Colors.surface,
     borderRadius: Radii.xl,
-    padding: 14,
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  cardHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 6,
-  },
-  categoryBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: Colors.primaryLight,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: Radii.pill,
-  },
-  categoryText: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: Colors.primaryDark,
-  },
-  cardHeaderRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  expenseDate: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: Colors.textTertiary,
-  },
-  actionIconBtn: {
-    padding: 4,
-  },
-  eventBadgeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: Colors.surfaceSubtle,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: Radii.sm,
-    marginBottom: 8,
-    alignSelf: 'flex-start',
-  },
-  eventBadgeText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: Colors.textSecondary,
-  },
-  mainInfo: {
-    marginBottom: 8,
-  },
-  recipientRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  recipientName: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: Colors.text,
-  },
-  description: {
-    fontSize: 12,
-    color: Colors.textSecondary,
-    marginTop: 4,
-  },
-  cardFooter: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-end',
-    borderTopWidth: 1,
-    borderTopColor: Colors.borderLight,
-    paddingTop: 8,
-  },
-  amountBox: {},
-  amountLabel: {
-    fontSize: 9,
-    fontWeight: '800',
-    color: Colors.textTertiary,
-    letterSpacing: 0.5,
-  },
-  amountValue: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: Colors.text,
-    marginTop: 1,
-  },
-  cardFooterRight: {
-    alignItems: 'flex-end',
-  },
-  dueText: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: Colors.error,
-    marginBottom: 3,
-  },
-  statusBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: Radii.pill,
-  },
-  statusText: {
-    fontSize: 10,
-    fontWeight: '800',
-  },
-  emptyText: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: Colors.textTertiary,
-    marginTop: 10,
-  },
-  emptyAddBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.primary,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: Radii.md,
-    marginTop: 16,
-    ...Shadows.small,
-  },
-  emptyAddBtnText: {
-    color: Colors.white,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.5)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 18,
-  },
-  modalContentContainer: {
-    width: '100%',
-    backgroundColor: Colors.white,
-    borderRadius: Radii.xl,
-    padding: 18,
-  },
-  modalHeaderRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 14,
-  },
-  modalTitle: {
-    fontSize: 17,
-    fontWeight: '800',
-    color: Colors.text,
-  },
-  formInputLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: Colors.textSecondary,
-    marginBottom: 4,
-  },
-  formInput: {
-    backgroundColor: Colors.background,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: Radii.md,
-    paddingHorizontal: 12,
-    height: 42,
-    fontSize: 13,
-    color: Colors.text,
-    marginBottom: 10,
-  },
-  orderChip: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: Radii.pill,
-    backgroundColor: Colors.background,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  orderChipActive: {
-    backgroundColor: Colors.primary,
-    borderColor: Colors.primary,
-  },
-  orderChipText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: Colors.textSecondary,
-  },
-  orderChipTextActive: {
-    color: Colors.white,
-    fontWeight: '700',
-  },
-  statusToggleRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginBottom: 10,
-  },
-  statusToggleBtn: {
-    flex: 1,
-    height: 36,
-    borderRadius: Radii.md,
-    backgroundColor: Colors.background,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  statusToggleBtnPaid: {
-    backgroundColor: Colors.success,
-    borderColor: Colors.success,
-  },
-  statusToggleBtnPartial: {
-    backgroundColor: Colors.warning,
-    borderColor: Colors.warning,
-  },
-  statusToggleBtnPending: {
-    backgroundColor: Colors.error,
-    borderColor: Colors.error,
-  },
-  statusToggleText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Colors.textSecondary,
-  },
-  statusToggleTextActive: {
-    color: Colors.white,
-  },
-  datePickerBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.background,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: Radii.md,
-    paddingHorizontal: 12,
-    height: 42,
-    gap: 8,
-    marginBottom: 10,
-  },
-  datePickerText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: Colors.text,
-  },
-  formSubmitBtn: {
-    backgroundColor: Colors.primary,
-    height: 46,
-    borderRadius: Radii.md,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginTop: 12,
-    ...Shadows.small,
-  },
-  formSubmitText: {
-    color: Colors.white,
-    fontSize: 14,
-    fontWeight: '800',
-  },
-  orderFilterRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.borderLight,
-  },
-  orderFilterRowSelected: {
-    backgroundColor: Colors.primaryLight + '40',
-    paddingHorizontal: 8,
-    borderRadius: Radii.md,
-  },
-  orderFilterText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: Colors.text,
-  },
-  orderFilterTextSelected: {
-    color: Colors.primaryDark,
-  },
-  orderFilterSubtext: {
-    fontSize: 11,
-    color: Colors.textTertiary,
-    marginTop: 2,
+    padding: Spacing.lg,
+    marginBottom: Spacing.lg,
   },
 });
 

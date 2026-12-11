@@ -19,45 +19,46 @@ Notifications.setNotificationHandler({
 export async function registerForPushNotificationsAsync(): Promise<string | null> {
   let token: string | null = null;
 
-  if (Platform.OS === 'android') {
-    await Notifications.setNotificationChannelAsync('default', {
-      name: 'Default',
-      importance: Notifications.AndroidImportance.MAX,
-      vibrationPattern: [0, 250, 250, 250],
-      lightColor: '#D97706',
-    });
-
-    await Notifications.setNotificationChannelAsync('orders', {
-      name: 'Order Updates',
-      description: 'Notifications for catering orders and status changes',
-      importance: Notifications.AndroidImportance.HIGH,
-      vibrationPattern: [0, 250, 250, 250],
-      lightColor: '#10B981',
-    });
-
-    await Notifications.setNotificationChannelAsync('reminders', {
-      name: 'Event Reminders',
-      description: 'Reminders for upcoming catering events and functions',
-      importance: Notifications.AndroidImportance.MAX,
-      vibrationPattern: [0, 500, 250, 500],
-      lightColor: '#2563EB',
-    });
-  }
-
-  const { status: existingStatus } = await Notifications.getPermissionsAsync();
-  let finalStatus = existingStatus;
-
-  if (existingStatus !== 'granted') {
-    const { status } = await Notifications.requestPermissionsAsync();
-    finalStatus = status;
-  }
-
-  if (finalStatus !== 'granted') {
-    console.log('Permission not granted for push notifications.');
-    return null;
-  }
-
   try {
+    if (Platform.OS === 'android') {
+      try {
+        await Notifications.setNotificationChannelAsync('default', {
+          name: 'Default',
+          importance: Notifications.AndroidImportance.MAX,
+          lightColor: '#D97706',
+        });
+
+        await Notifications.setNotificationChannelAsync('orders', {
+          name: 'Order Updates',
+          description: 'Notifications for catering orders and status changes',
+          importance: Notifications.AndroidImportance.HIGH,
+          lightColor: '#10B981',
+        });
+
+        await Notifications.setNotificationChannelAsync('reminders', {
+          name: 'Event Reminders',
+          description: 'Reminders for upcoming catering events and functions',
+          importance: Notifications.AndroidImportance.MAX,
+          lightColor: '#2563EB',
+        });
+      } catch (channelError) {
+        console.warn('Could not set notification channels in current environment:', channelError);
+      }
+    }
+
+    const { status: existingStatus } = await Notifications.getPermissionsAsync();
+    let finalStatus = existingStatus;
+
+    if (existingStatus !== 'granted') {
+      const { status } = await Notifications.requestPermissionsAsync();
+      finalStatus = status;
+    }
+
+    if (finalStatus !== 'granted') {
+      console.log('Permission not granted for push notifications.');
+      return null;
+    }
+
     const projectId =
       Constants?.expoConfig?.extra?.eas?.projectId ??
       Constants?.easConfig?.projectId ??
@@ -69,7 +70,7 @@ export async function registerForPushNotificationsAsync(): Promise<string | null
     token = pushTokenResponse.data;
     console.log('Expo Push Token obtained:', token);
   } catch (error) {
-    console.warn('Could not get push token (may be running on emulator without Google Play Services):', error);
+    console.warn('Push notification registration skipped or unavailable (e.g. Expo Go limitations):', error);
   }
 
   return token;

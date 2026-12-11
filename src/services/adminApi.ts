@@ -89,7 +89,8 @@ export const adminApi = apiSlice.injectEndpoints({
       }),
       invalidatesTags: ['Workforce' as any],
     }),
-    recordWorkforcePayment: builder.mutation<any, { workerId: string; amount: number; type: string }>({
+    // Matches POST /api/workforce/payments (payments are per role; there is no member id)
+    recordWorkforcePayment: builder.mutation<any, { amount: number; role: string; paymentMethod: string; notes?: string; paymentDate?: string }>({
       query: (payment) => ({
         url: '/workforce/payments',
         method: 'POST',
@@ -105,7 +106,8 @@ export const adminApi = apiSlice.injectEndpoints({
       }),
       invalidatesTags: ['Stock', 'Material'],
     }),
-    recordStockTransaction: builder.mutation<any, { id: string; type: 'IN' | 'OUT'; quantity: number }>({
+    // Backend accepts lowercase 'in' | 'out' only
+    recordStockTransaction: builder.mutation<any, { id: string; type: 'in' | 'out'; quantity: number }>({
       query: ({ id, ...body }) => ({
         url: `/stock/${id}/transactions`,
         method: 'POST',

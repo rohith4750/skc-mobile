@@ -31,8 +31,9 @@ api.interceptors.request.use(
 api.interceptors.response.use(
   (response) => response,
   async (error) => {
-    if (error.response && (error.response.status === 401 || error.response.status === 403)) {
-      console.warn('🔒 401/403 Unauthorized detected. Booting back to login screen strictly.');
+    // 401 = session expired → sign out. 403 = role not allowed → plain error.
+    if (error.response && error.response.status === 401) {
+      console.warn('🔒 401 Unauthorized. Signing out.');
       await AsyncStorage.multiRemove(['auth_token', 'user']);
       triggerGlobalLogout();
     }

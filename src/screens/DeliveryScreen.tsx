@@ -1,134 +1,135 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   View,
   Text,
   StyleSheet,
-  TouchableOpacity,
-  ScrollView,
+  SectionList,
   RefreshControl,
   Modal,
   FlatList,
   Alert,
-  Linking,
-  Platform,
-  StatusBar
+  Pressable,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
 import {
-  MapPin,
   Truck,
-  Phone,
   Navigation,
   Package,
-  ArrowLeft,
-  User,
   CheckCircle2,
-  X
+  ChevronRight,
+  ChevronDown,
+  X,
+  AlertTriangle,
+  RefreshCw,
+  CalendarCheck,
+  UserRound,
+  Satellite,
 } from 'lucide-react-native';
-import { Colors, Shadows, Radii } from '../theme/colors';
+import { Colors, Radii, Shadows, Spacing, Typography } from '../theme/colors';
 import { useGetOrdersQuery } from '../services/orderApi';
 import { useGetWorkforceQuery } from '../services/adminApi';
 import { trackingService } from '../services/trackingService';
 import { useAuth } from '../services/AuthContext';
-import { Order } from '../types';
+import { hasPermission, Permissions, UserRole } from '../utils/rbac';
+import { useToast } from '../components/Toast';
+import { Avatar, Button, EmptyState, IconButton, ScreenHeader, SkeletonCard } from '../components/ui';
+import DeliveryCard from '../components/delivery/DeliveryCard';
+import { buildDeliveryStops, groupDeliveryStops, DeliveryStop } from '../components/delivery/deliveryStops';
+import { openDialer, openDirections } from '../components/customers/contactActions';
 
-const DeliveryItem = ({ order }: { order: Order }) => {
-  const status = order.status;
-  const isOut = status === 'OUT_FOR_DELIVERY';
-
-  return (
-    <TouchableOpacity style={[styles.deliveryCard, Shadows.small]} activeOpacity={0.8}>
-      <View style={styles.cardHeader}>
-        <View style={[styles.statusBadge, { backgroundColor: isOut ? Colors.successLight : Colors.warningLight }]}>
-          <View style={[styles.statusDot, { backgroundColor: isOut ? Colors.success : Colors.warning }]} />
-          <Text style={[styles.statusText, { color: isOut ? Colors.success : Colors.warning }]}>
-            {status === 'OUT_FOR_DELIVERY' ? 'Out for Delivery' : status}
-          </Text>
-        </View>
-        <Text style={styles.timeText}>{order.createdAt ? new Date(order.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}</Text>
-      </View>
-
-      <View style={styles.cardBody}>
-        <View style={styles.infoRow}>
-          <View style={styles.iconBox}>
-            <Truck size={18} color={Colors.primary} />
-          </View>
-          <View style={styles.infoText}>
-            <Text style={styles.customerName}>{order.customer?.name || 'Customer'}</Text>
-            <Text style={styles.orderLabel}>Order #{order.id.slice(-6).toUpperCase()}</Text>
-          </View>
-        </View>
-
-        <View style={styles.locationRow}>
-          <MapPin size={14} color={Colors.textTertiary} />
-          <Text style={styles.locationText} numberOfLines={1}>{order.address || 'No address provided'}</Text>
-        </View>
-      </View>
-
-      <View style={styles.cardActions}>
-        <TouchableOpacity style={styles.actionButton} activeOpacity={0.7}>
-          <Phone size={15} color={Colors.primary} />
-          <Text style={styles.actionButtonText}>Call</Text>
-        </TouchableOpacity>
-        <View style={styles.actionDivider} />
-        <TouchableOpacity style={styles.actionButton} activeOpacity={0.7}>
-          <Navigation size={15} color={Colors.primary} />
-          <Text style={styles.actionButtonText}>Route</Text>
-        </TouchableOpacity>
-      </View>
-    </TouchableOpacity>
-  );
-};
+type SectionKey = 'today' | 'upcoming' | 'past';
+type Row = DeliveryStop | { key: string; placeholder: true };
 
 const DeliveryScreen = ({ navigation }: any) => {
   const { user } = useAuth();
-  const isAdmin = user?.role === 'superadmin';
+  const { showToast } = useToast();
+  const insets = useSafeAreaInsets();
+  // Roles come back from the API as `super_admin`; hasPermission also accepts the legacy `superadmin`.
+  const isAdmin = hasPermission(user?.role, [UserRole.SUPER_ADMIN]);
+  const canOpenOrders = hasPermission(user?.role, Permissions.VIEW_ORDERS_TAB);
 
-  const { data: orders = [], isLoading: isLoadingOrders, refetch: refetchOrders } = useGetOrdersQuery();
+  const {
+    data: orders = [],
+    isLoading: isLoadingOrders,
+    isFetching: isFetchingOrders,
+    error: ordersError,
+    refetch: refetchOrders,
+  } = useGetOrdersQuery();
   const { data: workforce = [] } = useGetWorkforceQuery();
 
   const [isTracking, setIsTracking] = useState(false);
+  const [isTogglingTracking, setIsTogglingTracking] = useState(false);
   const [selectedDriver, setSelectedDriver] = useState<any>(null);
   const [showDriverModal, setShowDriverModal] = useState(false);
   const [currentLocation, setCurrentLocation] = useState<{ lat: number; lng: number } | null>(null);
+  const [showPast, setShowPast] = useState(false);
 
   useEffect(() => {
+    let cancelled = false;
     (async () => {
-      let { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted') return;
-      let loc = await Location.getCurrentPositionAsync({});
-      setCurrentLocation({ lat: loc.coords.latitude, lng: loc.coords.longitude });
+      try {
+        const { status } = await Location.requestForegroundPermissionsAsync();
+        if (status !== 'granted') return;
+        const loc = await Location.getCurrentPositionAsync({});
+        if (!cancelled) setCurrentLocation({ lat: loc.coords.latitude, lng: loc.coords.longitude });
+      } catch {
+        // Location is only used for the live-session panel; ignore failures here.
+      }
     })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  const handleOpenNavigation = (order: any) => {
-    if (!order.address) {
-      Alert.alert('No Address', 'This order does not have a delivery address.');
-      return;
-    }
-    const encoded = encodeURIComponent(order.address);
-    const url = `https://maps.google.com/?q=${encoded}`;
-    Linking.openURL(url);
-  };
-
-  const transportDrivers = React.useMemo(() => {
+  const transportDrivers = useMemo(() => {
     if (!Array.isArray(workforce)) return [];
     return workforce.filter((w: any) => w.role === 'transport' && w.isActive);
   }, [workforce]);
 
-  const deliveryOrders = React.useMemo(() => {
-    if (!Array.isArray(orders)) return [];
-    return orders.filter((o: any) =>
-      o.status === 'OUT_FOR_DELIVERY' ||
-      o.status === 'PREPARING' ||
-      o.status === 'CONFIRMED'
-    ).sort((a: any, b: any) => {
-      if (a.status === 'OUT_FOR_DELIVERY' && b.status !== 'OUT_FOR_DELIVERY') return -1;
-      if (a.status !== 'OUT_FOR_DELIVERY' && b.status === 'OUT_FOR_DELIVERY') return 1;
-      return 0;
+  const stops = useMemo(() => buildDeliveryStops(Array.isArray(orders) ? orders : []), [orders]);
+  const groups = useMemo(() => groupDeliveryStops(stops), [stops]);
+  const { todayKey } = groups;
+  const activeStops = useMemo(() => [...groups.today, ...groups.upcoming], [groups]);
+
+  const sections = useMemo(() => {
+    const list: { key: SectionKey; title: string; count: number; data: Row[] }[] = [];
+    list.push({
+      key: 'today',
+      title: 'Today',
+      count: groups.today.length,
+      data: groups.today.length > 0 ? groups.today : [{ key: 'today-empty', placeholder: true }],
     });
-  }, [orders]);
+    if (groups.upcoming.length > 0) {
+      list.push({ key: 'upcoming', title: 'Upcoming', count: groups.upcoming.length, data: groups.upcoming });
+    }
+    if (groups.past.length > 0) {
+      list.push({ key: 'past', title: 'Earlier · still open', count: groups.past.length, data: showPast ? groups.past : [] });
+    }
+    return list;
+  }, [groups, showPast]);
+
+  const handleCall = useCallback(async (stop: DeliveryStop) => {
+    if (!stop.phone) {
+      showToast('No phone number on this order', 'error');
+      return;
+    }
+    const ok = await openDialer(stop.phone);
+    if (!ok) showToast('Could not open the phone dialer', 'error');
+  }, [showToast]);
+
+  const handleOpenNavigation = useCallback(async (stop: DeliveryStop) => {
+    if (!stop.routeQuery) {
+      Alert.alert('No Address', 'This order does not have a delivery address.');
+      return;
+    }
+    const ok = await openDirections(stop.routeQuery);
+    if (!ok) showToast('Could not open Google Maps', 'error');
+  }, [showToast]);
+
+  const handleOpenOrder = useCallback((stop: DeliveryStop) => {
+    navigation.navigate('OrderDetail', { order: stop.order });
+  }, [navigation]);
 
   const handleToggleTracking = async () => {
     if (!selectedDriver) {
@@ -142,564 +143,458 @@ const DeliveryScreen = ({ navigation }: any) => {
         Alert.alert('Access Denied', 'Only main administrators can stop a live trip tracking session.');
         return;
       }
-      await trackingService.stopTracking();
-      setIsTracking(false);
+      setIsTogglingTracking(true);
+      try {
+        await trackingService.stopTracking();
+        setIsTracking(false);
+      } finally {
+        setIsTogglingTracking(false);
+      }
     } else {
+      setIsTogglingTracking(true);
       try {
         trackingService.setToken(selectedDriver.trackingToken);
         await trackingService.startTracking();
         setIsTracking(true);
+        // startTracking may have just been granted location permission — refresh the position shown.
+        Location.getCurrentPositionAsync({})
+          .then((loc) => setCurrentLocation({ lat: loc.coords.latitude, lng: loc.coords.longitude }))
+          .catch(() => {});
       } catch (err: any) {
         Alert.alert('Tracking Error', err.message || 'Failed to start GPS tracking.');
+      } finally {
+        setIsTogglingTracking(false);
       }
     }
   };
 
-  return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.header}>
-        <View style={styles.headerTitleRow}>
-          <TouchableOpacity
-            onPress={() => navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Home')}
-            style={styles.backBtn}
-            activeOpacity={0.7}
-          >
-            <ArrowLeft size={20} color={Colors.text} />
-          </TouchableOpacity>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.title}>Delivery & Logistics</Text>
-            <Text style={styles.subtitle}>{deliveryOrders.length} active delivery tasks</Text>
-          </View>
+  const handleSelectDriver = (item: any) => {
+    setSelectedDriver(item);
+    if (isTracking && selectedDriver?.id !== item.id) {
+      trackingService.stopTracking();
+      setIsTracking(false);
+    }
+    setShowDriverModal(false);
+  };
+
+  const subtitle = isLoadingOrders
+    ? 'Loading deliveries…'
+    : `${groups.today.length} today · ${groups.upcoming.length} upcoming`;
+
+  /* ---------------- Tracking cockpit (list header) ---------------- */
+
+  const cockpit = (
+    <View style={styles.cockpit}>
+      <View style={styles.cockpitTop}>
+        <View style={[styles.cockpitIcon, isTracking && { backgroundColor: Colors.successLight }]}>
+          <Truck size={20} color={isTracking ? Colors.success : Colors.primary} strokeWidth={2.2} />
+        </View>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={styles.cockpitTitle}>Live trip tracking</Text>
+          <Text style={styles.cockpitHint} numberOfLines={2}>
+            {isTracking ? 'Your location is being shared with the office' : 'Start a session to share your live location'}
+          </Text>
+        </View>
+        <View style={[styles.livePill, isTracking ? styles.livePillOn : styles.livePillOff]}>
+          <View style={[styles.liveDot, { backgroundColor: isTracking ? Colors.success : Colors.textTertiary }]} />
+          <Text style={[styles.livePillText, { color: isTracking ? Colors.success : Colors.textSecondary }]}>
+            {isTracking ? 'Live' : 'Offline'}
+          </Text>
         </View>
       </View>
 
-      {/* Driver Cockpit */}
-      <View style={[styles.cockpitContainer, Shadows.small]}>
-        <View style={styles.cockpitHeader}>
-          <Text style={styles.cockpitTitle}>Driver Profile</Text>
-          <TouchableOpacity onPress={() => setShowDriverModal(true)} style={styles.driverSelectBtn} activeOpacity={0.7}>
-            <User size={14} color={Colors.primaryDark} />
-            <Text style={styles.driverSelectText}>
-              {selectedDriver ? selectedDriver.name : 'Select Profile'}
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        <View style={styles.trackingBox}>
-          <View style={styles.trackingStatus}>
-            <View style={[styles.pulseDot, isTracking ? styles.pulseDotActive : {}]} />
-            <Text style={styles.trackingStatusText}>
-              {isTracking ? 'GPS Tracking Live' : 'Tracking Offline'}
-            </Text>
+      <Pressable
+        onPress={() => setShowDriverModal(true)}
+        style={({ pressed }) => [styles.driverRow, pressed && { backgroundColor: Colors.surfaceSubtle }]}
+        accessibilityRole="button"
+        accessibilityLabel="Select driver profile"
+      >
+        {selectedDriver ? (
+          <Avatar name={selectedDriver.name} size={36} />
+        ) : (
+          <View style={styles.driverPlaceholder}>
+            <UserRound size={18} color={Colors.textTertiary} />
           </View>
-          <TouchableOpacity
-            style={[styles.trackToggleBtn, isTracking ? styles.trackToggleBtnStop : {}]}
-            onPress={handleToggleTracking}
-            activeOpacity={0.8}
-          >
-            <Navigation size={16} color={isTracking ? Colors.error : Colors.white} />
-            <Text style={[styles.trackToggleText, isTracking && { color: Colors.error }]}>
-              {isTracking ? 'Stop' : 'Start'}
-            </Text>
-          </TouchableOpacity>
+        )}
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={styles.driverRowLabel}>Driver profile</Text>
+          <Text style={[styles.driverRowValue, !selectedDriver && { color: Colors.primary }]} numberOfLines={1}>
+            {selectedDriver ? selectedDriver.name : 'Select your profile'}
+          </Text>
         </View>
-      </View>
+        <ChevronRight size={18} color={Colors.textTertiary} />
+      </Pressable>
 
-      {/* Map Card */}
+      <Button
+        title={isTracking ? 'Stop tracking' : 'Start tracking'}
+        icon={Navigation}
+        variant={isTracking ? 'danger' : 'primary'}
+        onPress={handleToggleTracking}
+        loading={isTogglingTracking}
+        style={{ marginTop: 12 }}
+      />
+
       {isTracking && currentLocation && (
-        <View style={[styles.mapCard, Shadows.small]}>
-          <View style={styles.mapCardHeader}>
-            <View style={styles.liveIndicator}>
-              <View style={styles.liveDot} />
-              <Text style={styles.liveText}>GPS SESSION ACTIVE</Text>
-            </View>
-            <Text style={styles.coordText}>
+        <View style={styles.liveSession}>
+          <View style={styles.liveSessionHeader}>
+            <Satellite size={14} color={Colors.success} />
+            <Text style={styles.liveSessionTitle}>GPS session active</Text>
+            <Text style={styles.coordText} numberOfLines={1}>
               {currentLocation.lat.toFixed(4)}, {currentLocation.lng.toFixed(4)}
             </Text>
           </View>
-          {deliveryOrders.slice(0, 3).map(order => (
-            <TouchableOpacity
-              key={order.id}
-              style={styles.navItem}
-              onPress={() => handleOpenNavigation(order)}
-              activeOpacity={0.7}
+          {activeStops.slice(0, 3).map((stop) => (
+            <Pressable
+              key={stop.key}
+              style={({ pressed }) => [styles.navItem, pressed && { opacity: 0.7 }]}
+              onPress={() => handleOpenNavigation(stop)}
+              accessibilityRole="button"
+              accessibilityLabel={`Navigate to ${stop.venue || stop.customerName}`}
             >
               <View style={styles.navIconBox}>
                 <Navigation size={14} color={Colors.primary} />
               </View>
-              <View style={styles.navInfo}>
-                <Text style={styles.navCustomer}>{order.customer?.name}</Text>
-                <Text style={styles.navAddress} numberOfLines={1}>{order.address || 'No address'}</Text>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={styles.navCustomer} numberOfLines={1}>{stop.customerName}</Text>
+                <Text style={styles.navAddress} numberOfLines={1}>{stop.venue || 'No address'}</Text>
               </View>
-              <Text style={styles.navOpenText}>Navigate ›</Text>
-            </TouchableOpacity>
+              <Text style={styles.navOpenText}>Navigate</Text>
+            </Pressable>
           ))}
         </View>
       )}
+    </View>
+  );
 
-      {!isTracking && (
-        <View style={styles.mapOfflineCard}>
-          <Navigation size={24} color={Colors.textTertiary} />
-          <Text style={styles.mapOfflineText}>Start tracking session to see live navigation routes</Text>
+  /* ---------------- Rows & section headers ---------------- */
+
+  const renderItem = ({ item, section }: { item: Row; section: any }) => {
+    if ('placeholder' in item) {
+      return (
+        <View style={styles.todayEmpty}>
+          <CalendarCheck size={20} color={Colors.success} />
+          <Text style={styles.todayEmptyText}>
+            {groups.upcoming.length > 0 ? 'Nothing due today — upcoming trips are below.' : 'Nothing due today.'}
+          </Text>
         </View>
+      );
+    }
+    return (
+      <DeliveryCard
+        stop={item}
+        todayKey={todayKey}
+        muted={section.key === 'past'}
+        onPress={canOpenOrders ? () => handleOpenOrder(item) : undefined}
+        onCall={() => handleCall(item)}
+        onRoute={() => handleOpenNavigation(item)}
+      />
+    );
+  };
+
+  const renderSectionHeader = ({ section }: any) => {
+    const collapsible = section.key === 'past';
+    const content = (
+      <>
+        <Text style={styles.sectionTitle}>{section.title}</Text>
+        <View style={[styles.countPill, section.key === 'today' && section.count > 0 && { backgroundColor: Colors.primary }]}>
+          <Text style={[styles.countText, section.key === 'today' && section.count > 0 && { color: Colors.white }]}>
+            {section.count}
+          </Text>
+        </View>
+        <View style={{ flex: 1 }} />
+        {collapsible && (
+          <>
+            <Text style={styles.sectionAction}>{showPast ? 'Hide' : 'Show'}</Text>
+            {showPast ? <ChevronDown size={18} color={Colors.primary} /> : <ChevronRight size={18} color={Colors.primary} />}
+          </>
+        )}
+      </>
+    );
+    return collapsible ? (
+      <Pressable
+        onPress={() => setShowPast((v) => !v)}
+        style={styles.sectionHeader}
+        accessibilityRole="button"
+        accessibilityLabel={`${showPast ? 'Hide' : 'Show'} earlier open deliveries`}
+      >
+        {content}
+      </Pressable>
+    ) : (
+      <View style={styles.sectionHeader}>{content}</View>
+    );
+  };
+
+  const hasAnyStop = stops.length > 0;
+
+  return (
+    <View style={styles.container}>
+      <ScreenHeader
+        title="Deliveries"
+        subtitle={subtitle}
+        onBack={navigation.canGoBack() ? () => navigation.goBack() : undefined}
+        right={
+          <IconButton
+            icon={RefreshCw}
+            onPress={() => {
+              void refetchOrders();
+            }}
+            accessibilityLabel="Refresh deliveries"
+          />
+        }
+      />
+
+      {isLoadingOrders ? (
+        <View style={styles.listContent}>
+          {cockpit}
+          {[0, 1, 2].map((i) => <SkeletonCard key={i} />)}
+        </View>
+      ) : ordersError && !hasAnyStop ? (
+        <View style={styles.listContent}>
+          {cockpit}
+          <EmptyState
+            icon={AlertTriangle}
+            title="Couldn't load deliveries"
+            message="Check your connection and try again."
+            actionLabel="Retry"
+            onAction={() => {
+              void refetchOrders();
+            }}
+          />
+        </View>
+      ) : (
+        <SectionList
+          sections={hasAnyStop ? (sections as any) : []}
+          keyExtractor={(item: Row) => item.key}
+          renderItem={renderItem}
+          renderSectionHeader={renderSectionHeader}
+          stickySectionHeadersEnabled={false}
+          ListHeaderComponent={cockpit}
+          ListEmptyComponent={
+            <EmptyState
+              icon={Package}
+              title="No deliveries in queue"
+              message="Confirmed orders with upcoming events will show up here."
+              actionLabel="Refresh"
+              onAction={() => {
+                void refetchOrders();
+              }}
+            />
+          }
+          contentContainerStyle={styles.listContent}
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={isFetchingOrders && !isLoadingOrders}
+              onRefresh={() => {
+                void refetchOrders();
+              }}
+              tintColor={Colors.primary}
+              colors={[Colors.primary]}
+            />
+          }
+        />
       )}
 
-      {/* Driver Modal */}
-      <Modal visible={showDriverModal} animationType="fade" transparent={true}>
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Select Driver</Text>
-              <TouchableOpacity onPress={() => setShowDriverModal(false)}>
-                <X size={20} color={Colors.textSecondary} />
-              </TouchableOpacity>
+      {/* Driver picker — bottom sheet */}
+      <Modal
+        visible={showDriverModal}
+        animationType="slide"
+        transparent
+        statusBarTranslucent
+        onRequestClose={() => setShowDriverModal(false)}
+      >
+        <Pressable style={styles.backdrop} onPress={() => setShowDriverModal(false)} />
+        <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 16) }]}>
+          <View style={styles.sheetHandle} />
+          <View style={styles.sheetHeader}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.sheetTitle}>Select driver</Text>
+              <Text style={styles.sheetSubtitle}>Your trips will be tracked under this profile</Text>
             </View>
-            <FlatList
-              data={transportDrivers}
-              keyExtractor={(item) => item.id}
-              renderItem={({ item }) => (
-                <TouchableOpacity
-                  style={[styles.driverItem, selectedDriver?.id === item.id && styles.driverItemActive]}
-                  onPress={() => {
-                    setSelectedDriver(item);
-                    if (isTracking && selectedDriver?.id !== item.id) {
-                      trackingService.stopTracking();
-                      setIsTracking(false);
-                    }
-                    setShowDriverModal(false);
-                  }}
-                  activeOpacity={0.7}
-                >
-                  <User size={18} color={selectedDriver?.id === item.id ? Colors.primary : Colors.textSecondary} />
-                  <Text style={[styles.driverName, selectedDriver?.id === item.id && { color: Colors.primaryDark, fontWeight: '700' }]}>{item.name}</Text>
-                  {selectedDriver?.id === item.id && <CheckCircle2 size={18} color={Colors.primary} />}
-                </TouchableOpacity>
-              )}
-              ListEmptyComponent={<Text style={styles.emptyText}>No driver profiles available</Text>}
-            />
+            <Pressable
+              onPress={() => setShowDriverModal(false)}
+              style={styles.sheetClose}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel="Close"
+            >
+              <X size={18} color={Colors.text} />
+            </Pressable>
           </View>
+          <FlatList
+            data={transportDrivers}
+            keyExtractor={(item) => item.id}
+            style={{ maxHeight: 420 }}
+            showsVerticalScrollIndicator={false}
+            renderItem={({ item }) => {
+              const active = selectedDriver?.id === item.id;
+              return (
+                <Pressable
+                  style={({ pressed }) => [styles.driverItem, active && styles.driverItemActive, pressed && { opacity: 0.8 }]}
+                  onPress={() => handleSelectDriver(item)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                >
+                  <Avatar name={item.name} size={40} />
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={[styles.driverName, active && { color: Colors.primary }]} numberOfLines={1}>{item.name}</Text>
+                    {!!item.phone && <Text style={styles.driverMeta} numberOfLines={1}>{item.phone}</Text>}
+                  </View>
+                  {active && <CheckCircle2 size={22} color={Colors.primary} />}
+                </Pressable>
+              );
+            }}
+            ListEmptyComponent={
+              <EmptyState
+                icon={UserRound}
+                title="No driver profiles"
+                message="Add active transport staff in Workforce to start tracking."
+              />
+            }
+          />
         </View>
       </Modal>
-
-      <View style={styles.listHeader}>
-        <Text style={styles.sectionTitle}>Active Queue</Text>
-        <TouchableOpacity onPress={refetchOrders} activeOpacity={0.7}>
-          <Text style={styles.viewAll}>Refresh</Text>
-        </TouchableOpacity>
-      </View>
-
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
-        refreshControl={
-          <RefreshControl refreshing={isLoadingOrders} onRefresh={refetchOrders} tintColor={Colors.primary} />
-        }
-      >
-        {deliveryOrders.length > 0 ? (
-          deliveryOrders.map(order => (
-            <DeliveryItem key={order.id} order={order} />
-          ))
-        ) : (
-          <View style={styles.emptyBox}>
-            <Package size={40} color={Colors.border} />
-            <Text style={styles.emptyText}>No deliveries in queue</Text>
-          </View>
-        )}
-        <View style={{ height: 20 }} />
-      </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
-  header: {
-    paddingHorizontal: 18,
-    paddingTop: Platform.OS === 'ios' ? 12 : (StatusBar.currentHeight ? StatusBar.currentHeight + 12 : 36),
-    paddingBottom: 14,
-    backgroundColor: Colors.white,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
-  },
-  headerTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  backBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: Radii.md,
-    backgroundColor: Colors.background,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 12,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  title: {
-    fontSize: 22,
-    fontWeight: '800',
-    color: Colors.text,
-    letterSpacing: -0.4,
-  },
-  subtitle: {
-    fontSize: 12,
-    color: Colors.textSecondary,
-    marginTop: 1,
-  },
-  listHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 18,
-    marginBottom: 10,
-    marginTop: 4,
-  },
-  sectionTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: Colors.text,
-  },
-  viewAll: {
-    color: Colors.primary,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  scrollContent: {
-    paddingHorizontal: 18,
-  },
-  deliveryCard: {
-    backgroundColor: Colors.white,
+  container: { flex: 1, backgroundColor: Colors.background },
+  listContent: { padding: Spacing.screen, paddingBottom: 32, flexGrow: 1 },
+
+  /* Cockpit */
+  cockpit: {
+    backgroundColor: Colors.surface,
     borderRadius: Radii.xl,
-    padding: 14,
-    marginBottom: 12,
+    padding: Spacing.lg,
+    marginBottom: Spacing.sm,
+    ...Shadows.small,
+  },
+  cockpitTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  cockpitIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: Radii.md,
+    backgroundColor: Colors.primaryLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cockpitTitle: { ...Typography.h3, color: Colors.text },
+  cockpitHint: { ...Typography.caption, color: Colors.textSecondary, marginTop: 2 },
+  livePill: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 9, paddingVertical: 4, borderRadius: Radii.pill },
+  livePillOn: { backgroundColor: Colors.successLight },
+  livePillOff: { backgroundColor: Colors.surfaceSubtle },
+  liveDot: { width: 7, height: 7, borderRadius: 4 },
+  livePillText: { fontSize: 11, fontWeight: '800' },
+
+  driverRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    minHeight: 56,
+    marginTop: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: Radii.lg,
     borderWidth: 1,
     borderColor: Colors.border,
   },
-  cardHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  statusBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: Radii.pill,
-  },
-  statusDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    marginRight: 5,
-  },
-  statusText: {
-    fontSize: 10,
-    fontWeight: '700',
-  },
-  timeText: {
-    fontSize: 11,
-    color: Colors.textTertiary,
-    fontWeight: '500',
-  },
-  cardBody: {
-    marginBottom: 12,
-  },
-  infoRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 10,
-  },
-  iconBox: {
+  driverPlaceholder: {
     width: 36,
     height: 36,
-    borderRadius: Radii.md,
-    backgroundColor: Colors.primaryLight,
+    borderRadius: 18,
+    backgroundColor: Colors.surfaceSubtle,
+    alignItems: 'center',
     justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 10,
   },
-  infoText: {
-    flex: 1,
-  },
-  customerName: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: Colors.text,
-  },
-  orderLabel: {
-    fontSize: 11,
-    color: Colors.textSecondary,
-    marginTop: 1,
-  },
-  locationRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.background,
-    padding: 8,
-    borderRadius: Radii.md,
-    borderWidth: 1,
-    borderColor: Colors.borderLight,
-  },
-  locationText: {
-    fontSize: 12,
-    color: Colors.textSecondary,
-    marginLeft: 6,
-    flex: 1,
-  },
-  cardActions: {
-    flexDirection: 'row',
+  driverRowLabel: { fontSize: 11.5, fontWeight: '600', color: Colors.textTertiary },
+  driverRowValue: { fontSize: 15, fontWeight: '700', color: Colors.text, marginTop: 1 },
+
+  liveSession: {
+    marginTop: 14,
+    paddingTop: 12,
     borderTopWidth: 1,
     borderTopColor: Colors.borderLight,
-    paddingTop: 10,
   },
-  actionButton: {
-    flex: 1,
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: 6,
-  },
-  actionButtonText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: Colors.primaryDark,
-  },
-  actionDivider: {
-    width: 1,
-    height: 18,
-    backgroundColor: Colors.borderLight,
-  },
-  cockpitContainer: {
-    margin: 18,
-    backgroundColor: Colors.white,
-    borderRadius: Radii.xl,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  cockpitHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  cockpitTitle: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: Colors.textTertiary,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
-  driverSelectBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  liveSessionHeader: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 },
+  liveSessionTitle: { ...Typography.overline, color: Colors.success },
+  coordText: { flex: 1, textAlign: 'right', fontSize: 11, color: Colors.textTertiary },
+  navItem: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingVertical: 6 },
+  navIconBox: {
+    width: 32,
+    height: 32,
+    borderRadius: Radii.sm,
     backgroundColor: Colors.primaryLight,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: Radii.pill,
-    gap: 4,
-  },
-  driverSelectText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: Colors.primaryDark,
-  },
-  trackingBox: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    backgroundColor: Colors.background,
-    padding: 10,
-    borderRadius: Radii.md,
-    borderWidth: 1,
-    borderColor: Colors.borderLight,
+    justifyContent: 'center',
   },
-  trackingStatus: {
-    flexDirection: 'row',
+  navCustomer: { fontSize: 13.5, fontWeight: '700', color: Colors.text },
+  navAddress: { fontSize: 12, color: Colors.textSecondary, marginTop: 1 },
+  navOpenText: { fontSize: 13, fontWeight: '800', color: Colors.primary },
+
+  /* Sections */
+  sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, marginTop: 12, marginBottom: 4 },
+  sectionTitle: { fontSize: 17, fontWeight: '800', color: Colors.text, letterSpacing: -0.3 },
+  sectionAction: { fontSize: 13, fontWeight: '700', color: Colors.primary },
+  countPill: {
+    minWidth: 24,
+    height: 22,
+    paddingHorizontal: 7,
+    borderRadius: 11,
+    backgroundColor: Colors.surfaceSubtle,
     alignItems: 'center',
-    gap: 6,
+    justifyContent: 'center',
   },
-  pulseDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: Colors.textTertiary,
-  },
-  pulseDotActive: {
-    backgroundColor: Colors.success,
-  },
-  trackingStatusText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: Colors.text,
-  },
-  trackToggleBtn: {
+  countText: { fontSize: 12, fontWeight: '800', color: Colors.textSecondary },
+  todayEmpty: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Colors.primary,
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    borderRadius: Radii.md,
-    gap: 4,
+    gap: 10,
+    padding: Spacing.lg,
+    marginBottom: Spacing.md,
+    borderRadius: Radii.xl,
+    backgroundColor: Colors.successLight,
   },
-  trackToggleBtnStop: {
-    backgroundColor: Colors.errorLight,
+  todayEmptyText: { flex: 1, fontSize: 13.5, fontWeight: '600', color: Colors.text },
+
+  /* Driver sheet */
+  backdrop: { flex: 1, backgroundColor: Colors.overlay },
+  sheet: {
+    backgroundColor: Colors.surface,
+    borderTopLeftRadius: Radii.xxl,
+    borderTopRightRadius: Radii.xxl,
+    paddingHorizontal: 20,
+    paddingTop: 10,
+    ...Shadows.large,
   },
-  trackToggleText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Colors.white,
-  },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.5)',
-    justifyContent: 'flex-end',
-  },
-  modalContent: {
-    backgroundColor: Colors.white,
-    borderTopLeftRadius: Radii.xl,
-    borderTopRightRadius: Radii.xl,
-    padding: 20,
-    maxHeight: '65%',
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+  sheetHandle: { alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: Colors.border, marginBottom: 12 },
+  sheetHeader: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 14 },
+  sheetTitle: { fontSize: 20, fontWeight: '800', color: Colors.text, letterSpacing: -0.4 },
+  sheetSubtitle: { fontSize: 13, color: Colors.textSecondary, marginTop: 2 },
+  sheetClose: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: Colors.surfaceSubtle,
     alignItems: 'center',
-    marginBottom: 16,
-  },
-  modalTitle: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: Colors.text,
+    justifyContent: 'center',
   },
   driverItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 12,
-    borderRadius: Radii.md,
-    backgroundColor: Colors.background,
+    gap: 12,
+    minHeight: 60,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: Radii.lg,
     marginBottom: 8,
-    gap: 10,
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: Colors.border,
+    backgroundColor: Colors.surface,
   },
-  driverItemActive: {
-    backgroundColor: Colors.primaryLight,
-    borderColor: Colors.primary,
-  },
-  driverName: {
-    flex: 1,
-    fontSize: 14,
-    fontWeight: '600',
-    color: Colors.text,
-  },
-  emptyText: {
-    textAlign: 'center',
-    color: Colors.textTertiary,
-    marginTop: 16,
-    fontSize: 13,
-  },
-  mapCard: {
-    marginHorizontal: 18,
-    marginBottom: 14,
-    backgroundColor: Colors.white,
-    borderRadius: Radii.xl,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  mapCardHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 10,
-    paddingBottom: 8,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.borderLight,
-  },
-  liveIndicator: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  liveDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: Colors.success,
-  },
-  liveText: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: Colors.success,
-    letterSpacing: 0.5,
-  },
-  coordText: {
-    fontSize: 10,
-    color: Colors.textTertiary,
-  },
-  navItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 8,
-    gap: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.borderLight,
-  },
-  navIconBox: {
-    width: 28,
-    height: 28,
-    borderRadius: Radii.sm,
-    backgroundColor: Colors.primaryLight,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  navInfo: {
-    flex: 1,
-  },
-  navCustomer: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: Colors.text,
-  },
-  navAddress: {
-    fontSize: 11,
-    color: Colors.textTertiary,
-    marginTop: 1,
-  },
-  navOpenText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Colors.primaryDark,
-  },
-  mapOfflineCard: {
-    marginHorizontal: 18,
-    marginBottom: 14,
-    backgroundColor: Colors.white,
-    borderRadius: Radii.xl,
-    paddingVertical: 18,
-    alignItems: 'center',
-    gap: 6,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderStyle: 'dashed',
-  },
-  mapOfflineText: {
-    fontSize: 12,
-    color: Colors.textTertiary,
-    fontWeight: '500',
-  },
-  emptyBox: {
-    alignItems: 'center',
-    paddingVertical: 40,
-  },
+  driverItemActive: { backgroundColor: Colors.primaryLight, borderColor: Colors.primary },
+  driverName: { fontSize: 15, fontWeight: '700', color: Colors.text },
+  driverMeta: { fontSize: 12.5, color: Colors.textSecondary, marginTop: 1 },
 });
 
 export default DeliveryScreen;

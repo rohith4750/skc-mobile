@@ -1,16 +1,10 @@
 import React from 'react';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { View, ActivityIndicator, StyleSheet, Platform } from 'react-native';
-import { 
-  Home as HomeIcon, 
-  ShoppingBag, 
-  Receipt, 
-  Truck, 
-  MoreHorizontal
-} from 'lucide-react-native';
+import { View, ActivityIndicator, Image } from 'react-native';
+import TabBar from '../components/TabBar';
 
-import LoginScreen from '../screens/LoginScreen';
+import PinLoginScreen from '../screens/PinLoginScreen';
 import HomeScreen from '../screens/HomeScreen';
 import OrdersScreen from '../screens/OrdersScreen';
 import OrderDetailScreen from '../screens/OrderDetailScreen';
@@ -19,7 +13,7 @@ import BillsScreen from '../screens/BillsScreen';
 import DeliveryScreen from '../screens/DeliveryScreen';
 import MoreScreen from '../screens/MoreScreen';
 
-// Secondary Modules (for More stack)
+// Secondary modules (More stack)
 import CustomersScreen from '../screens/CustomersScreen';
 import CustomerFormScreen from '../screens/CustomerFormScreen';
 import StockScreen from '../screens/StockScreen';
@@ -27,160 +21,172 @@ import MenuItemFormScreen from '../screens/MenuItemFormScreen';
 import MaterialsScreen from '../screens/MaterialsScreen';
 import ExpensesScreen from '../screens/ExpensesScreen';
 import SupervisorsScreen from '../screens/SupervisorsScreen';
-import ResetPasswordScreen from '../screens/ResetPasswordScreen';
+
+// Feature areas (More stack)
+import EventCalendarScreen from '../screens/EventCalendarScreen';
+import KitchenPrepScreen from '../screens/KitchenPrepScreen';
+import AnalyticsScreen from '../screens/AnalyticsScreen';
+import OrderFinancialsScreen from '../screens/OrderFinancialsScreen';
+import EnquiriesScreen from '../screens/EnquiriesScreen';
+import EnquiryDetailScreen from '../screens/EnquiryDetailScreen';
+import QuotationsScreen from '../screens/QuotationsScreen';
+import WorkforceScreen from '../screens/WorkforceScreen';
+import UsersScreen from '../screens/UsersScreen';
+import UserFormScreen from '../screens/UserFormScreen';
+import AlertsScreen from '../screens/AlertsScreen';
+import HallExpensesScreen from '../screens/HallExpensesScreen';
 
 import { useAuth } from '../services/AuthContext';
-import { Colors, Shadows } from '../theme/colors';
+import { Colors } from '../theme/colors';
 import { hasPermission, Permissions } from '../utils/rbac';
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
 
+const stackOptions = {
+  headerShown: false,
+  animation: 'slide_from_right' as const,
+  contentStyle: { backgroundColor: Colors.background },
+};
+
+/**
+ * Order screens are registered in every stack that opens orders, so opening an order
+ * from Bills / Delivery / a More screen stays in that tab and Back returns to it.
+ */
+const orderScreens = (
+  <>
+    <Stack.Screen name="OrderDetail" component={OrderDetailScreen} />
+    <Stack.Screen name="NewOrder" component={NewOrderScreen} />
+  </>
+);
+
 // --- Nested Stacks ---
 
 const OrdersStack = () => (
-  <Stack.Navigator screenOptions={{ headerShown: false, animation: 'slide_from_right' }}>
+  <Stack.Navigator screenOptions={stackOptions}>
     <Stack.Screen name="OrdersHome" component={OrdersScreen} />
-    <Stack.Screen name="OrderDetail" component={OrderDetailScreen} />
-    <Stack.Screen name="NewOrder" component={NewOrderScreen} />
+    {orderScreens}
   </Stack.Navigator>
 );
 
-const MoreStack = () => (
-  <Stack.Navigator screenOptions={{ headerShown: false, animation: 'slide_from_right' }}>
-    <Stack.Screen name="MoreGrid" component={MoreScreen} />
-    <Stack.Screen name="Customers" component={CustomersScreen} />
-    <Stack.Screen name="CustomerForm" component={CustomerFormScreen} />
-    <Stack.Screen name="Stock" component={StockScreen} />
-    <Stack.Screen name="MenuItemForm" component={MenuItemFormScreen} />
-    <Stack.Screen name="Materials" component={MaterialsScreen} />
-    <Stack.Screen name="Expenses" component={ExpensesScreen} />
-    <Stack.Screen name="Supervisors" component={SupervisorsScreen} />
+const BillsStack = () => (
+  <Stack.Navigator screenOptions={stackOptions}>
+    <Stack.Screen name="BillsHome" component={BillsScreen} />
+    {orderScreens}
   </Stack.Navigator>
 );
+
+const DeliveryStack = () => (
+  <Stack.Navigator screenOptions={stackOptions}>
+    <Stack.Screen name="DeliveryHome" component={DeliveryScreen} />
+    {orderScreens}
+  </Stack.Navigator>
+);
+
+const MoreStack = () => {
+  const { user } = useAuth();
+  const can = (p: (typeof Permissions)[keyof typeof Permissions]) => hasPermission(user?.role, p);
+
+  return (
+    <Stack.Navigator screenOptions={stackOptions}>
+      <Stack.Screen name="MoreGrid" component={MoreScreen} />
+      {orderScreens}
+      <Stack.Screen name="Customers" component={CustomersScreen} />
+      <Stack.Screen name="CustomerForm" component={CustomerFormScreen} />
+      <Stack.Screen name="Stock" component={StockScreen} />
+      <Stack.Screen name="MenuItemForm" component={MenuItemFormScreen} />
+      <Stack.Screen name="Materials" component={MaterialsScreen} />
+      <Stack.Screen name="Expenses" component={ExpensesScreen} />
+      <Stack.Screen name="Supervisors" component={SupervisorsScreen} />
+
+      {/* Feature areas: only registered for roles that may use them */}
+      {can(Permissions.VIEW_EVENT_CALENDAR) && <Stack.Screen name="EventCalendar" component={EventCalendarScreen} />}
+      {can(Permissions.VIEW_KITCHEN_PREP) && <Stack.Screen name="KitchenPrep" component={KitchenPrepScreen} />}
+      {can(Permissions.VIEW_ANALYTICS) && (
+        <>
+          <Stack.Screen name="Analytics" component={AnalyticsScreen} />
+          <Stack.Screen name="OrderFinancials" component={OrderFinancialsScreen} />
+        </>
+      )}
+      {can(Permissions.MANAGE_ENQUIRIES) && (
+        <>
+          <Stack.Screen name="Enquiries" component={EnquiriesScreen} />
+          <Stack.Screen name="EnquiryDetail" component={EnquiryDetailScreen} />
+        </>
+      )}
+      {can(Permissions.MANAGE_QUOTATIONS) && <Stack.Screen name="Quotations" component={QuotationsScreen} />}
+      {can(Permissions.MANAGE_WORKFORCE) && <Stack.Screen name="Workforce" component={WorkforceScreen} />}
+      {can(Permissions.MANAGE_USERS) && (
+        <>
+          <Stack.Screen name="Users" component={UsersScreen} />
+          <Stack.Screen name="UserForm" component={UserFormScreen} />
+        </>
+      )}
+      {can(Permissions.VIEW_ALERTS) && <Stack.Screen name="Alerts" component={AlertsScreen} />}
+      {can(Permissions.LOG_HALL_EXPENSE) && <Stack.Screen name="HallExpenses" component={HallExpensesScreen} />}
+    </Stack.Navigator>
+  );
+};
+
+// Supervisor: customers are a tab of their own (read-only)
+const CustomersTabStack = () => (
+  <Stack.Navigator screenOptions={stackOptions}>
+    <Stack.Screen name="CustomersHome" component={CustomersScreen} />
+  </Stack.Navigator>
+);
+
+// Tapping a tab always returns to that tab's first screen
+const resetToFirst = (tab: string, screen: string) => ({ navigation }: any) => ({
+  tabPress: (e: any) => {
+    e.preventDefault();
+    navigation.navigate(tab, { screen });
+  },
+});
 
 // --- Main Navigation ---
 
 const MainTabs = () => {
   const { user } = useAuth();
-  
+
   const canViewBills = hasPermission(user?.role, Permissions.VIEW_BILLS_TAB);
   const canViewOrders = hasPermission(user?.role, Permissions.VIEW_ORDERS_TAB);
   const canViewDelivery = hasPermission(user?.role, Permissions.VIEW_DELIVERY_TAB);
 
-  return (
-    <Tab.Navigator
-      screenOptions={({ route }) => ({
-        tabBarIcon: ({ focused, color }) => {
-          let IconComponent = HomeIcon;
-          if (route.name === 'Home') IconComponent = HomeIcon;
-          else if (route.name === 'Orders') IconComponent = ShoppingBag;
-          else if (route.name === 'Bills') IconComponent = Receipt;
-          else if (route.name === 'Delivery') IconComponent = Truck;
-          else if (route.name === 'MoreStack') IconComponent = MoreHorizontal;
+  // Supervisor: only order details and customer details. No Home dashboard (it is built around money).
+  if ((user?.role || '').toLowerCase() === 'supervisor') {
+    return (
+      <Tab.Navigator tabBar={(props) => <TabBar {...props} />} screenOptions={{ headerShown: false }} initialRouteName="Orders">
+        <Tab.Screen name="Orders" component={OrdersStack} listeners={resetToFirst('Orders', 'OrdersHome')} />
+        <Tab.Screen name="CustomersTab" component={CustomersTabStack} listeners={resetToFirst('CustomersTab', 'CustomersHome')} />
+        <Tab.Screen name="MoreStack" component={MoreStack} options={{ tabBarLabel: 'More' }} listeners={resetToFirst('MoreStack', 'MoreGrid')} />
+      </Tab.Navigator>
+    );
+  }
 
-          return (
-            <View style={[styles.iconWrapper, focused && styles.iconWrapperActive]}>
-              <IconComponent 
-                size={22} 
-                color={focused ? Colors.primary : Colors.textTertiary} 
-                strokeWidth={focused ? 2.3 : 1.8} 
-              />
-            </View>
-          );
-        },
-        tabBarActiveTintColor: Colors.primary,
-        tabBarInactiveTintColor: Colors.textTertiary,
-        headerShown: false,
-        tabBarStyle: styles.tabBar,
-        tabBarLabelStyle: styles.tabBarLabel,
-      })}
-    >
+  return (
+    <Tab.Navigator tabBar={(props) => <TabBar {...props} />} screenOptions={{ headerShown: false }}>
       <Tab.Screen name="Home" component={HomeScreen} />
-      {canViewOrders && (
-        <Tab.Screen 
-          name="Orders" 
-          component={OrdersStack} 
-          listeners={({ navigation }) => ({
-            tabPress: (e) => {
-              e.preventDefault();
-              navigation.navigate('Orders', { screen: 'OrdersHome' });
-            },
-          })}
-        />
-      )}
-      {canViewBills && (
-        <Tab.Screen 
-          name="Bills" 
-          component={BillsScreen} 
-          listeners={({ navigation }) => ({
-            tabPress: () => {
-              navigation.navigate('Bills');
-            },
-          })}
-        />
-      )}
-      {canViewDelivery && (
-        <Tab.Screen 
-          name="Delivery" 
-          component={DeliveryScreen} 
-          listeners={({ navigation }) => ({
-            tabPress: () => {
-              navigation.navigate('Delivery');
-            },
-          })}
-        />
-      )}
-      <Tab.Screen 
-        name="MoreStack" 
-        component={MoreStack} 
+      {canViewOrders && <Tab.Screen name="Orders" component={OrdersStack} listeners={resetToFirst('Orders', 'OrdersHome')} />}
+      {canViewBills && <Tab.Screen name="Bills" component={BillsStack} listeners={resetToFirst('Bills', 'BillsHome')} />}
+      {canViewDelivery && <Tab.Screen name="Delivery" component={DeliveryStack} listeners={resetToFirst('Delivery', 'DeliveryHome')} />}
+      <Tab.Screen
+        name="MoreStack"
+        component={MoreStack}
         options={{ tabBarLabel: 'More' }}
-        listeners={({ navigation }) => ({
-          tabPress: (e) => {
-            e.preventDefault();
-            navigation.navigate('MoreStack', { screen: 'MoreGrid' });
-          },
-        })}
+        listeners={resetToFirst('MoreStack', 'MoreGrid')}
       />
     </Tab.Navigator>
   );
 };
-
-const styles = StyleSheet.create({
-  tabBar: {
-    height: Platform.OS === 'ios' ? 82 : 68,
-    paddingBottom: Platform.OS === 'ios' ? 24 : 10,
-    paddingTop: 8,
-    backgroundColor: Colors.white,
-    borderTopWidth: 1,
-    borderTopColor: Colors.border,
-    ...Shadows.medium,
-  },
-  tabBarLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    marginTop: 2,
-    letterSpacing: -0.2,
-  },
-  iconWrapper: {
-    width: 44,
-    height: 32,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 16,
-  },
-  iconWrapperActive: {
-    backgroundColor: Colors.secondaryLight + '40',
-  },
-});
 
 const AppNavigator = () => {
   const { token, isLoading } = useAuth();
 
   if (isLoading) {
     return (
-      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: Colors.background }}>
-        <ActivityIndicator size="large" color={Colors.primary} />
+      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: Colors.white, gap: 24 }}>
+        <Image source={require('../assets/icon.png')} style={{ width: 96, height: 96, borderRadius: 24 }} />
+        <ActivityIndicator size="small" color={Colors.primary} />
       </View>
     );
   }
@@ -188,10 +194,7 @@ const AppNavigator = () => {
   return (
     <Stack.Navigator screenOptions={{ headerShown: false, animation: 'fade_from_bottom' }}>
       {token === null ? (
-        <>
-          <Stack.Screen name="Login" component={LoginScreen} />
-          <Stack.Screen name="ResetPassword" component={ResetPasswordScreen} />
-        </>
+        <Stack.Screen name="PinLogin" component={PinLoginScreen} />
       ) : (
         <Stack.Screen name="Main" component={MainTabs} />
       )}

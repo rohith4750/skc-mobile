@@ -56,7 +56,7 @@ const LayoutShell = React.memo(({ children, activeTab, onTabPress }: any) => {
 
   return (
     <View style={styles.container}>
-      <StatusBar barStyle="dark-content" backgroundColor="transparent" translucent />
+      <StatusBar barStyle="dark-content" />
       
       {/* Content */}
       <View style={{ flex: 1 }}>{children}</View>

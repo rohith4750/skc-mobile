@@ -1,656 +1,510 @@
 import React, { useState, useCallback, useMemo } from 'react';
-import {
-  StyleSheet,
-  View,
-  Text,
-  FlatList,
-  TouchableOpacity,
-  ActivityIndicator,
-  RefreshControl,
-  ScrollView,
-  TextInput,
-  Linking,
-  Platform,
-  StatusBar
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Receipt, CreditCard, Clock, Search, ArrowLeft, Filter, Download, FileText } from 'lucide-react-native';
-import { Colors, Shadows, Radii } from '../theme/colors';
+import { StyleSheet, View, Text, FlatList, RefreshControl, ScrollView, Pressable, ActivityIndicator } from 'react-native';
+import { AlertTriangle, ChevronLeft, ChevronRight, Clock, Download, FileDown, Receipt, SlidersHorizontal } from 'lucide-react-native';
+import { Colors, Radii, Spacing, Typography } from '../theme/colors';
 import { useToast } from '../components/Toast';
 import { useGetBillsQuery } from '../services/adminApi';
 import { shareOrderPdf } from '../utils/pdfSharing';
 import { Bill } from '../types';
+import {
+  Avatar,
+  Button,
+  Card,
+  Chip,
+  EmptyState,
+  IconButton,
+  PressableScale,
+  ScreenHeader,
+  SearchBar,
+  SkeletonCard,
+  StatusBadge,
+  formatINR,
+  formatINRCompact,
+  formatShortDate,
+} from '../components/ui';
+import { BottomSheet } from '../components/orders/BottomSheet';
+import { shareBillsReport, BillsReportRow } from '../components/bills/billsReport';
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const FULL_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+type PaymentFilter = 'ALL' | 'UNPAID' | 'PAID';
+const PAYMENT_FILTERS: { key: PaymentFilter; label: string }[] = [
+  { key: 'ALL', label: 'All' },
+  { key: 'UNPAID', label: 'Due' },
+  { key: 'PAID', label: 'Paid' },
+];
+
+const num = (v: any) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+};
+
+/** The backend stores bill status as pending | partial | paid. */
+const billStatus = (b: any) => String(b?.status || '').toUpperCase();
+const isPaid = (b: any) => billStatus(b) === 'PAID';
+/** "pending" on a bill means nothing has been paid yet — show it as Unpaid. */
+const billBadgeStatus = (b: any) => (['PENDING', 'UNPAID', ''].includes(billStatus(b)) ? 'UNPAID' : billStatus(b));
+
+const billTotal = (b: any) => num(b?.totalAmount || b?.order?.totalAmount);
+const billPaid = (b: any) => num(b?.paidAmount);
+const billDue = (b: any) =>
+  b?.remainingAmount != null ? Math.max(0, num(b.remainingAmount)) : b?.dueAmount != null ? Math.max(0, num(b.dueAmount)) : Math.max(0, billTotal(b) - billPaid(b));
+
+const lastPaymentDate = (b: any) => {
+  const history = Array.isArray(b?.paymentHistory) ? b.paymentHistory : [];
+  const dates = history
+    .filter((p: any) => num(p?.amount) > 0 && p?.date)
+    .map((p: any) => new Date(p.date).getTime())
+    .filter((t: number) => !isNaN(t));
+  return dates.length ? new Date(Math.max(...dates)) : null;
+};
 
 const BillsScreen = ({ navigation }: any) => {
   const { showToast } = useToast();
+  const now = new Date();
+  const currentMonth = now.getMonth() + 1;
+  const currentYear = now.getFullYear();
+
   const [isFiltersVisible, setIsFiltersVisible] = useState(false);
-  const { 
-    data: bills = [], 
-    isLoading, 
-    isFetching, 
-    refetch 
+  const [filter, setFilter] = useState<PaymentFilter>('ALL');
+  const [selectedMonth, setSelectedMonth] = useState<number>(currentMonth);
+  const [selectedYear, setSelectedYear] = useState<number>(currentYear);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [sharingId, setSharingId] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const {
+    data: bills = [],
+    isLoading,
+    error,
+    refetch,
   } = useGetBillsQuery(undefined, {
-    refetchOnMountOrArgChange: true
+    refetchOnMountOrArgChange: true,
   });
 
-  const onRefresh = useCallback(() => {
-    refetch();
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await refetch();
+    } finally {
+      setRefreshing(false);
+    }
   }, [refetch]);
 
-  const [filter, setFilter] = useState<'ALL' | 'PAID' | 'UNPAID'>('ALL');
-  const [selectedMonth, setSelectedMonth] = useState<number>(new Date().getMonth() + 1);
-  const [selectedYear, setSelectedYear] = useState<number>(new Date().getFullYear());
-  const [searchQuery, setSearchQuery] = useState('');
+  const periodLabel = selectedMonth === 0 ? `All of ${selectedYear}` : `${FULL_MONTHS[selectedMonth - 1]} ${selectedYear}`;
 
-  const filteredBills = useMemo(() => {
-    return bills.filter(bill => {
-      const status = bill.status?.toUpperCase();
-      let matchesStatus = true;
-      if (filter === 'PAID') matchesStatus = status === 'PAID';
-      else if (filter === 'UNPAID') matchesStatus = status === 'UNPAID' || status === 'PARTIAL';
-
-      const billDate = new Date(bill.order?.eventDate || bill.createdAt);
-      const matchesMonth = selectedMonth === 0 || (billDate.getMonth() + 1) === selectedMonth;
+  // Period + search narrow the list; the status chips then split it.
+  const periodBills = useMemo(() => {
+    const query = searchQuery.toLowerCase().trim();
+    return (Array.isArray(bills) ? bills : []).filter((bill: Bill) => {
+      const billDate = new Date(bill.order?.eventDate || bill.createdAt || 0);
+      const matchesMonth = selectedMonth === 0 || billDate.getMonth() + 1 === selectedMonth;
       const matchesYear = selectedYear === 0 || billDate.getFullYear() === selectedYear;
-
+      if (!matchesMonth || !matchesYear) return false;
+      if (!query) return true;
       const customerName = bill.order?.customer?.name?.toLowerCase() || '';
       const phone = bill.order?.customer?.phone || '';
-      const query = searchQuery.toLowerCase();
-      const matchesSearch = customerName.includes(query) || phone.includes(query);
-
-      return matchesStatus && matchesMonth && matchesYear && matchesSearch;
+      const eventName = (bill.order?.eventName || '').toLowerCase();
+      return (
+        customerName.includes(query) ||
+        phone.includes(query) ||
+        eventName.includes(query) ||
+        bill.id.toLowerCase().includes(query) ||
+        String(bill.orderId || '').toLowerCase().includes(query)
+      );
     });
-  }, [bills, filter, selectedMonth, selectedYear, searchQuery]);
+  }, [bills, selectedMonth, selectedYear, searchQuery]);
+
+  const filteredBills = useMemo(
+    () =>
+      periodBills.filter((bill) => {
+        if (filter === 'PAID') return isPaid(bill);
+        if (filter === 'UNPAID') return !isPaid(bill);
+        return true;
+      }),
+    [periodBills, filter]
+  );
+
+  const counts = useMemo(() => {
+    const paid = periodBills.filter(isPaid).length;
+    return { ALL: periodBills.length, PAID: paid, UNPAID: periodBills.length - paid } as Record<PaymentFilter, number>;
+  }, [periodBills]);
 
   const financialStats = useMemo(() => {
-    const total = filteredBills.reduce((acc, b) => acc + (Number(b.totalAmount || b.order?.totalAmount || 0)), 0);
-    const paid = filteredBills.reduce((acc, b) => acc + (Number(b.paidAmount || 0)), 0);
+    const total = filteredBills.reduce((acc, b) => acc + billTotal(b), 0);
+    const paid = filteredBills.reduce((acc, b) => acc + billPaid(b), 0);
     const due = Math.max(0, total - paid);
     return { total, paid, due };
   }, [filteredBills]);
 
-  const getStatusConfig = (status: string) => {
-    switch (status?.toUpperCase()) {
-      case 'PAID': return { color: Colors.success, bg: Colors.successLight };
-      case 'PARTIAL': return { color: Colors.info, bg: Colors.infoLight };
-      case 'UNPAID': return { color: Colors.error, bg: Colors.errorLight };
-      default: return { color: Colors.textSecondary, bg: Colors.surfaceSubtle };
+  const collectedPct = financialStats.total > 0 ? Math.min(1, financialStats.paid / financialStats.total) : 0;
+  const sheetFilterCount = (selectedMonth !== currentMonth ? 1 : 0) + (selectedYear !== currentYear ? 1 : 0);
+  const hasAnyFilter = sheetFilterCount > 0 || filter !== 'ALL' || searchQuery.length > 0;
+
+  const resetFilters = () => {
+    setFilter('ALL');
+    setSelectedMonth(currentMonth);
+    setSelectedYear(currentYear);
+    setSearchQuery('');
+  };
+
+  const openOrder = (bill: Bill) => {
+    if (bill.order) {
+      // OrderDetail is registered in the Bills stack too, so Back returns to Bills
+      navigation.navigate('OrderDetail', { order: bill.order });
+    } else {
+      showToast('Order details not available', 'error');
     }
   };
 
+  const shareBillPdf = async (bill: Bill) => {
+    if (!bill.order) {
+      showToast('Order details not available', 'error');
+      return;
+    }
+    if (sharingId) return;
+    setSharingId(bill.id);
+    try {
+      await shareOrderPdf(bill.order, 'bill', false, bill);
+    } finally {
+      setSharingId(null);
+    }
+  };
+
+  const exportStatement = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const rows: BillsReportRow[] = filteredBills.map((b: any) => ({
+        id: b.id,
+        customer: b.order?.customer?.name || 'Walk-in customer',
+        phone: b.order?.customer?.phone,
+        eventDate: b.order?.eventDate || b.createdAt,
+        status: billBadgeStatus(b) === 'UNPAID' ? 'Unpaid' : isPaid(b) ? 'Paid' : 'Partial',
+        total: billTotal(b),
+        paid: billPaid(b),
+        due: billDue(b),
+      }));
+      const label = filter === 'ALL' ? periodLabel : `${periodLabel} · ${filter === 'PAID' ? 'Paid' : 'Due'} only`;
+      await shareBillsReport(rows, label, financialStats);
+    } catch (e: any) {
+      console.error('Bills export failed', e);
+      showToast(e?.message ? `Export failed: ${e.message}` : 'Failed to export', 'error');
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  /* ---------------- Render pieces ---------------- */
+
   const renderBillItem = ({ item }: { item: Bill }) => {
-    const status = getStatusConfig(item.status);
+    const total = billTotal(item);
+    const paid = billPaid(item);
+    const due = billDue(item);
+    const pct = total > 0 ? Math.min(1, paid / total) : 0;
+    const last = lastPaymentDate(item);
+    const name = item.order?.customer?.name || 'Walk-in customer';
+    const eventDate = item.order?.eventDate || item.createdAt;
+    const isSharing = sharingId === item.id;
+
     return (
-      <TouchableOpacity 
-        style={[styles.billCard, Shadows.small]} 
-        activeOpacity={0.8}
-        onPress={() => {
-          if (item.order) {
-            navigation.navigate('Orders', {
-              screen: 'OrderDetail',
-              params: { order: item.order }
-            });
-          }
-        }}
-      >
-        <View style={styles.billHeader}>
-          <View style={styles.idBox}>
-            <Text style={styles.idLabel}>BILL NO.</Text>
-            <Text style={styles.idValue}>#{item.id.slice(-6).toUpperCase()}</Text>
+      <Card style={styles.billCard} onPress={() => openOrder(item)}>
+        <View style={styles.cardTop}>
+          <Avatar name={name} size={44} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.customerName} numberOfLines={1}>{name}</Text>
+            <Text style={styles.billMeta} numberOfLines={1}>
+              #{item.id.slice(-6).toUpperCase()} · {formatShortDate(eventDate)}
+              {item.order?.eventName ? ` · ${item.order.eventName}` : ''}
+            </Text>
           </View>
-          <View style={[styles.statusBadge, { backgroundColor: status.bg }]}>
-            <View style={[styles.statusDot, { backgroundColor: status.color }]} />
-            <Text style={[styles.statusText, { color: status.color }]}>{item.status}</Text>
-          </View>
+          <StatusBadge status={billBadgeStatus(item)} />
         </View>
 
-        <View style={styles.financialRow}>
-           <View style={styles.finItem}>
-              <Text style={styles.finLabel}>Total Amount</Text>
-               <Text style={styles.finValue}>₹{Number(item.totalAmount || 0).toLocaleString('en-IN')}</Text>
-           </View>
-           <View style={styles.finItem}>
-              <Text style={styles.finLabel}>Paid</Text>
-               <Text style={[styles.finValue, { color: Colors.success }]}>₹{Number(item.paidAmount || 0).toLocaleString('en-IN')}</Text>
-           </View>
-           <View style={styles.finItem}>
-              <Text style={styles.finLabel}>Due</Text>
-               <Text style={[styles.finValue, { color: Colors.error }]}>₹{Number(item.remainingAmount || item.dueAmount || 0).toLocaleString('en-IN')}</Text>
-           </View>
+        <View style={styles.moneyBlock}>
+          <View style={styles.moneyRow}>
+            <Text style={styles.totalValue} numberOfLines={1}>{formatINR(total)}</Text>
+            {due > 0 && (
+              <Text style={styles.dueValue} numberOfLines={1}>{formatINR(due)} due</Text>
+            )}
+          </View>
+          <View style={styles.track}>
+            <View style={[styles.trackFill, { width: `${pct * 100}%`, backgroundColor: due > 0 ? Colors.warning : Colors.success }]} />
+          </View>
+          <Text style={styles.trackCaption}>
+            {total === 0 ? 'No amount billed' : due > 0 ? `${formatINRCompact(paid)} paid of ${formatINRCompact(total)}` : 'Fully paid'}
+          </Text>
         </View>
 
         <View style={styles.cardFooter}>
-           <View style={styles.footerInfo}>
-              <Clock size={12} color={Colors.textTertiary} />
-              <Text style={styles.footerText}>
-                 {item.paymentHistory && item.paymentHistory.length > 0 
-                   ? `Updated ${new Date(item.paymentHistory[item.paymentHistory.length-1].date).toLocaleDateString()}`
-                   : 'Awaiting payment'}
-              </Text>
-           </View>
-            <TouchableOpacity 
-              style={styles.actionBtn}
-              onPress={async () => {
-                if (item.order) {
-                  await shareOrderPdf(item.order, 'bill', false, item);
-                } else {
-                  showToast('Order details not available', 'error');
-                }
-              }}
-              activeOpacity={0.7}
-            >
-              <Download size={14} color={Colors.primary} />
-              <Text style={styles.actionBtnText}>PDF</Text>
-            </TouchableOpacity>
+          <View style={styles.footerInfo}>
+            <Clock size={13} color={Colors.textTertiary} />
+            <Text style={styles.footerText} numberOfLines={1}>
+              {last ? `Last payment ${formatShortDate(last)}` : 'Awaiting payment'}
+            </Text>
+          </View>
+          <Pressable
+            onPress={() => shareBillPdf(item)}
+            disabled={!!sharingId}
+            hitSlop={6}
+            style={({ pressed }) => [styles.pdfBtn, pressed && { opacity: 0.7 }]}
+            accessibilityRole="button"
+            accessibilityLabel="Share bill PDF"
+          >
+            {isSharing ? (
+              <ActivityIndicator size="small" color={Colors.primary} />
+            ) : (
+              <>
+                <Download size={15} color={Colors.primary} strokeWidth={2.4} />
+                <Text style={styles.pdfBtnText}>PDF</Text>
+              </>
+            )}
+          </Pressable>
         </View>
-      </TouchableOpacity>
+      </Card>
     );
   };
 
-  return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.topSection}>
-        <View style={styles.header}>
-            <TouchableOpacity 
-              onPress={() => navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Home')}
-              style={styles.backBtn}
-              activeOpacity={0.7}
-            >
-              <ArrowLeft size={20} color={Colors.text} />
-            </TouchableOpacity>
-            <Text style={styles.title}>Financials</Text>
-            <TouchableOpacity 
-              style={[styles.filterToggle, isFiltersVisible && styles.filterToggleActive]} 
-              onPress={() => setIsFiltersVisible(!isFiltersVisible)}
-              activeOpacity={0.7}
-            >
-              <Filter size={18} color={isFiltersVisible ? Colors.white : Colors.textSecondary} />
-            </TouchableOpacity>
-        </View>
+  const summary = (
+    <Card style={styles.summaryCard}>
+      <Text style={styles.overline} numberOfLines={1}>
+        Invoiced · {periodLabel}
+      </Text>
+      <Text style={styles.summaryValue} numberOfLines={1} adjustsFontSizeToFit>{formatINR(financialStats.total)}</Text>
+      <View style={[styles.track, { height: 8, borderRadius: 4, marginTop: 12 }]}>
+        <View style={[styles.trackFill, { width: `${collectedPct * 100}%`, backgroundColor: Colors.success }]} />
+      </View>
+      <Text style={styles.trackCaption}>
+        {financialStats.total > 0 ? `${Math.round(collectedPct * 100)}% collected` : 'Nothing invoiced in this period'}
+      </Text>
+      <View style={styles.splitRow}>
+        <PressableScale style={styles.splitCell} onPress={() => setFilter(filter === 'PAID' ? 'ALL' : 'PAID')} scaleTo={0.96} accessibilityLabel="Show paid bills">
+          <Text style={styles.splitLabel}>Collected</Text>
+          <Text style={[styles.splitValue, { color: Colors.success }]} numberOfLines={1} adjustsFontSizeToFit>{formatINR(financialStats.paid)}</Text>
+        </PressableScale>
+        <View style={styles.splitDivider} />
+        <PressableScale style={styles.splitCell} onPress={() => setFilter(filter === 'UNPAID' ? 'ALL' : 'UNPAID')} scaleTo={0.96} accessibilityLabel="Show bills with a balance due">
+          <Text style={styles.splitLabel}>Outstanding</Text>
+          <Text style={[styles.splitValue, { color: Colors.error }]} numberOfLines={1} adjustsFontSizeToFit>{formatINR(financialStats.due)}</Text>
+        </PressableScale>
+      </View>
+    </Card>
+  );
 
-        <View style={styles.searchBar}>
-          <Search size={18} color={Colors.textTertiary} />
-          <TextInput
-            style={styles.searchInput}
-            placeholder="Search customer or phone..."
+  return (
+    <View style={styles.container}>
+      <ScreenHeader
+        title="Bills"
+        subtitle={`${periodLabel} · ${filteredBills.length} ${filteredBills.length === 1 ? 'bill' : 'bills'}`}
+        onBack={navigation.canGoBack() ? () => navigation.goBack() : undefined}
+        right={
+          exporting ? (
+            <View style={styles.headerSpinner}>
+              <ActivityIndicator size="small" color={Colors.primary} />
+            </View>
+          ) : (
+            <IconButton icon={FileDown} onPress={exportStatement} accessibilityLabel="Download statement PDF" />
+          )
+        }
+      >
+        <View style={styles.searchRow}>
+          <SearchBar
+            style={{ flex: 1 }}
             value={searchQuery}
             onChangeText={setSearchQuery}
-            placeholderTextColor={Colors.textTertiary}
+            placeholder="Search name, phone or bill no."
+          />
+          <IconButton
+            icon={SlidersHorizontal}
+            onPress={() => setIsFiltersVisible(true)}
+            active={sheetFilterCount > 0}
+            badge={sheetFilterCount}
+            accessibilityLabel="Choose period"
           />
         </View>
-
-        <View style={styles.statsCardGrid}>
-           <View style={[styles.mainStatCard, Shadows.small]}>
-             <View style={styles.mainStatInfo}>
-               <Text style={styles.mainStatLabel}>Total Invoiced</Text>
-               <Text style={styles.mainStatValue}>₹{financialStats.total.toLocaleString('en-IN')}</Text>
-             </View>
-             <CreditCard size={28} color={Colors.primary} />
-           </View>
-
-           <View style={styles.secondaryStatsRow}>
-             <View style={[styles.subStatCard, Shadows.small]}>
-               <Text style={styles.subStatLabel}>Collected</Text>
-               <Text style={[styles.subStatValue, { color: Colors.success }]}>₹{financialStats.paid.toLocaleString('en-IN')}</Text>
-             </View>
-             <View style={[styles.subStatCard, Shadows.small]}>
-               <Text style={styles.subStatLabel}>Outstanding</Text>
-               <Text style={[styles.subStatValue, { color: Colors.error }]}>₹{financialStats.due.toLocaleString('en-IN')}</Text>
-             </View>
-           </View>
-        </View>
-
-        {isFiltersVisible && (
-          <View style={styles.collapsibleFilters}>
-            <View style={styles.filterRow}>
-              <ScrollView 
-                horizontal 
-                showsHorizontalScrollIndicator={false} 
-                contentContainerStyle={styles.filterScrollContent}
-              >
-                {['All', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'].map((m, i) => (
-                  <TouchableOpacity
-                    key={m}
-                    onPress={() => setSelectedMonth(i)}
-                    style={[styles.monthTab, selectedMonth === i && styles.activeMonthTab]}
-                  >
-                    <Text style={[styles.monthTabText, selectedMonth === i && styles.activeMonthTabText]}>
-                      {m}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </ScrollView>
-            </View>
-
-            <View style={styles.secondaryFilterRow}>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterScrollContent}>
-                <View style={styles.yearPicker}>
-                    <Text style={styles.pickerLabel}>Year:</Text>
-                    {[2024, 2025, 2026].map(y => (
-                      <TouchableOpacity 
-                        key={y}
-                        onPress={() => setSelectedYear(y)}
-                        style={[styles.miniTab, selectedYear === y && styles.activeMiniTab]}
-                      >
-                        <Text style={[styles.miniTabText, selectedYear === y && styles.activeMiniTabText]}>{y}</Text>
-                      </TouchableOpacity>
-                    ))}
-                </View>
-
-                <View style={styles.vertDivider} />
-
-                {['ALL', 'PAID', 'UNPAID'].map((f) => (
-                  <TouchableOpacity
-                    key={f}
-                    onPress={() => setFilter(f as any)}
-                    style={[styles.filterTab, filter === f && styles.activeFilterTab]}
-                  >
-                    <Text style={[styles.filterText, filter === f && styles.activeFilterText]}>
-                      {f}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </ScrollView>
-            </View>
-
-            <TouchableOpacity 
-              style={styles.monthlyDownloadBtn}
-              onPress={() => {
-                const url = `https://www.skccaterers.in/api/bills/export?month=${selectedMonth}&year=${selectedYear}`;
-                Linking.openURL(url).catch(() => showToast('Failed to export', 'error'));
-              }}
-              activeOpacity={0.8}
-            >
-              <FileText size={16} color={Colors.white} />
-              <Text style={styles.monthlyDownloadText}>Export Monthly Report</Text>
-            </TouchableOpacity>
-          </View>
-        )}
-      </View>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.chipRow}
+          style={{ marginHorizontal: -Spacing.screen }}
+        >
+          {PAYMENT_FILTERS.map((f) => (
+            <Chip key={f.key} label={f.label} active={filter === f.key} count={counts[f.key]} onPress={() => setFilter(f.key)} />
+          ))}
+        </ScrollView>
+      </ScreenHeader>
 
       {isLoading ? (
-        <View style={styles.centerBox}>
-          <ActivityIndicator size="large" color={Colors.primary} />
+        <View style={styles.listContainer}>
+          {[0, 1, 2].map((i) => <SkeletonCard key={i} />)}
         </View>
+      ) : error && bills.length === 0 ? (
+        <EmptyState
+          icon={AlertTriangle}
+          title="Couldn't load bills"
+          message="Check your connection and try again."
+          actionLabel="Retry"
+          onAction={onRefresh}
+        />
       ) : (
         <FlatList
           data={filteredBills}
           renderItem={renderBillItem}
           keyExtractor={(item) => item.id}
-          contentContainerStyle={styles.scrollArea}
+          contentContainerStyle={styles.listContainer}
           showsVerticalScrollIndicator={false}
+          ListHeaderComponent={summary}
           refreshControl={
-            <RefreshControl 
-              refreshing={isFetching} 
-              onRefresh={onRefresh} 
-              tintColor={Colors.primary} 
-            />
+            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.primary} colors={[Colors.primary]} />
           }
           ListEmptyComponent={
-            <View style={styles.centerBox}>
-              <Receipt size={48} color={Colors.border} />
-              <Text style={styles.emptyMsg}>No financial records found</Text>
-            </View>
+            <EmptyState
+              icon={Receipt}
+              title="No bills found"
+              message={hasAnyFilter ? `Nothing matches in ${periodLabel}. Try another period or clear the search.` : 'Bills are created when an order is confirmed.'}
+              actionLabel={hasAnyFilter ? 'Reset filters' : undefined}
+              onAction={hasAnyFilter ? resetFilters : undefined}
+            />
           }
         />
       )}
-    </SafeAreaView>
+
+      <BottomSheet
+        visible={isFiltersVisible}
+        onClose={() => setIsFiltersVisible(false)}
+        title="Period"
+        subtitle="Bills are grouped by event date"
+        headerAction={
+          sheetFilterCount > 0 ? (
+            <Pressable
+              onPress={() => {
+                setSelectedMonth(currentMonth);
+                setSelectedYear(currentYear);
+              }}
+              hitSlop={10}
+            >
+              <Text style={styles.sheetReset}>This month</Text>
+            </Pressable>
+          ) : undefined
+        }
+        footer={
+          <View style={{ gap: 10, marginTop: 12 }}>
+            <Button
+              title="Download statement"
+              icon={FileDown}
+              variant="secondary"
+              loading={exporting}
+              onPress={exportStatement}
+            />
+            <Button
+              title={`Show ${filteredBills.length} ${filteredBills.length === 1 ? 'bill' : 'bills'}`}
+              onPress={() => setIsFiltersVisible(false)}
+            />
+          </View>
+        }
+      >
+        <Text style={styles.filterGroupLabel}>Year</Text>
+        <View style={styles.yearRow}>
+          <Pressable onPress={() => setSelectedYear((y) => y - 1)} style={styles.yearNavBtn} hitSlop={6} accessibilityLabel="Previous year">
+            <ChevronLeft size={18} color={Colors.text} />
+          </Pressable>
+          <Text style={styles.yearNavText}>{selectedYear}</Text>
+          <Pressable onPress={() => setSelectedYear((y) => y + 1)} style={styles.yearNavBtn} hitSlop={6} accessibilityLabel="Next year">
+            <ChevronRight size={18} color={Colors.text} />
+          </Pressable>
+        </View>
+
+        <Text style={styles.filterGroupLabel}>Month</Text>
+        <View style={styles.chipWrap}>
+          <Chip label="All months" active={selectedMonth === 0} onPress={() => setSelectedMonth(0)} />
+          {MONTHS.map((m, idx) => (
+            <Chip key={m} label={m} active={selectedMonth === idx + 1} onPress={() => setSelectedMonth(idx + 1)} />
+          ))}
+        </View>
+      </BottomSheet>
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
-  topSection: {
-    backgroundColor: Colors.white,
-    paddingTop: Platform.OS === 'ios' ? 12 : (StatusBar.currentHeight ? StatusBar.currentHeight + 12 : 36),
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
-    paddingBottom: 16,
-  },
-  header: {
+  container: { flex: 1, backgroundColor: Colors.background },
+
+  headerSpinner: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center' },
+  searchRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12 },
+  chipRow: { gap: 8, paddingHorizontal: Spacing.screen, paddingTop: 12 },
+
+  listContainer: { padding: Spacing.screen, paddingBottom: 32, flexGrow: 1 },
+
+  overline: { ...Typography.overline, color: Colors.textSecondary },
+  summaryCard: { marginBottom: 16 },
+  summaryValue: { ...Typography.display, color: Colors.text, marginTop: 4 },
+  splitRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 18,
-    marginBottom: 16,
-  },
-  backBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: Radii.md,
-    backgroundColor: Colors.background,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 12,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  title: {
-    flex: 1,
-    fontSize: 22,
-    fontWeight: '800',
-    color: Colors.text,
-    letterSpacing: -0.4,
-  },
-  filterToggle: {
-    width: 38,
-    height: 38,
-    borderRadius: Radii.md,
-    backgroundColor: Colors.background,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  filterToggleActive: {
-    backgroundColor: Colors.primary,
-    borderColor: Colors.primary,
-  },
-  collapsibleFilters: {
-    marginTop: 12,
+    marginTop: 14,
     backgroundColor: Colors.background,
     borderRadius: Radii.lg,
-    paddingVertical: 12,
-    marginHorizontal: 18,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  monthlyDownloadBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: Colors.primary,
-    marginHorizontal: 14,
-    marginTop: 10,
-    paddingVertical: 10,
-    borderRadius: Radii.md,
-    gap: 8,
-    ...Shadows.small,
-  },
-  monthlyDownloadText: {
-    color: Colors.white,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  statsCardGrid: {
-    marginHorizontal: 18,
-    gap: 10,
-  },
-  mainStatCard: {
-    backgroundColor: Colors.secondary,
-    padding: 16,
-    borderRadius: Radii.xl,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  mainStatInfo: {
-    flex: 1,
-  },
-  mainStatLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: Colors.textTertiary,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
-  mainStatValue: {
-    fontSize: 24,
-    fontWeight: '800',
-    color: Colors.white,
-    marginTop: 2,
-  },
-  secondaryStatsRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  subStatCard: {
-    flex: 1,
-    backgroundColor: Colors.white,
-    padding: 12,
-    borderRadius: Radii.lg,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  subStatLabel: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: Colors.textSecondary,
-    textTransform: 'uppercase',
-  },
-  subStatValue: {
-    fontSize: 16,
-    fontWeight: '800',
-    marginTop: 2,
-  },
-  searchBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.background,
-    marginHorizontal: 18,
-    paddingHorizontal: 14,
-    borderRadius: Radii.md,
-    height: 44,
-    gap: 8,
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  searchInput: {
-    flex: 1,
-    fontSize: 14,
-    color: Colors.text,
-  },
-  filterRow: {
     paddingVertical: 4,
+    paddingHorizontal: 4,
   },
-  secondaryFilterRow: {
-    paddingVertical: 8,
-    borderTopWidth: 1,
-    borderTopColor: Colors.borderLight,
-  },
-  filterScrollContent: {
-    paddingHorizontal: 14,
-    alignItems: 'center',
-    gap: 6,
-  },
-  monthTab: {
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    borderRadius: Radii.pill,
-    backgroundColor: Colors.white,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  activeMonthTab: {
-    backgroundColor: Colors.primary,
-    borderColor: Colors.primary,
-  },
-  monthTabText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: Colors.textSecondary,
-  },
-  activeMonthTabText: {
-    color: Colors.white,
-    fontWeight: '700',
-  },
-  yearPicker: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  pickerLabel: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: Colors.textSecondary,
-  },
-  miniTab: {
-    paddingVertical: 4,
-    paddingHorizontal: 8,
-    borderRadius: Radii.sm,
-    backgroundColor: Colors.white,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  activeMiniTab: {
-    backgroundColor: Colors.primaryLight,
-    borderColor: Colors.primary,
-  },
-  miniTabText: {
-    fontSize: 10,
-    fontWeight: '600',
-    color: Colors.textSecondary,
-  },
-  activeMiniTabText: {
-    color: Colors.primaryDark,
-    fontWeight: '700',
-  },
-  filterTab: {
-    paddingVertical: 4,
-    paddingHorizontal: 10,
-    borderRadius: Radii.pill,
-    backgroundColor: Colors.white,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  activeFilterTab: {
-    backgroundColor: Colors.primaryLight,
-    borderColor: Colors.primary,
-  },
-  filterText: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: Colors.textSecondary,
-  },
-  activeFilterText: {
-    color: Colors.primaryDark,
-  },
-  vertDivider: {
-    width: 1,
-    height: 14,
-    backgroundColor: Colors.border,
-    marginHorizontal: 4,
-  },
-  scrollArea: {
-    padding: 18,
-    paddingBottom: 40,
-  },
-  billCard: {
-    backgroundColor: Colors.white,
-    borderRadius: Radii.xl,
-    padding: 16,
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  billHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 14,
-  },
-  idBox: {},
-  idLabel: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: Colors.textTertiary,
-    letterSpacing: 0.5,
-  },
-  idValue: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: Colors.text,
-    marginTop: 1,
-  },
-  statusBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: Radii.pill,
-    gap: 5,
-  },
-  statusDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-  },
-  statusText: {
-    fontSize: 10,
-    fontWeight: '800',
-    textTransform: 'uppercase',
-  },
-  financialRow: {
-    flexDirection: 'row',
-    backgroundColor: Colors.background,
-    borderRadius: Radii.md,
-    padding: 12,
-    marginBottom: 14,
-    borderWidth: 1,
-    borderColor: Colors.borderLight,
-  },
-  finItem: {
-    flex: 1,
-    alignItems: 'center',
-  },
-  finLabel: {
-    fontSize: 10,
-    fontWeight: '600',
-    color: Colors.textTertiary,
-    marginBottom: 2,
-  },
-  finValue: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: Colors.text,
-  },
+  splitCell: { flex: 1, alignItems: 'center', paddingVertical: 8, paddingHorizontal: 4, minHeight: 44, borderRadius: Radii.md },
+  splitLabel: { ...Typography.overline, fontSize: 10.5, color: Colors.textSecondary },
+  splitValue: { fontSize: 18, fontWeight: '800', letterSpacing: -0.4, marginTop: 4 },
+  splitDivider: { width: 1, height: 32, backgroundColor: Colors.border },
+
+  billCard: { marginBottom: 12 },
+  cardTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  customerName: { fontSize: 16, fontWeight: '700', color: Colors.text, letterSpacing: -0.2 },
+  billMeta: { fontSize: 12.5, color: Colors.textSecondary, marginTop: 2 },
+
+  moneyBlock: { marginTop: 14, paddingTop: 12, borderTopWidth: 1, borderTopColor: Colors.borderLight },
+  moneyRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 12 },
+  totalValue: { fontSize: 20, fontWeight: '800', color: Colors.text, letterSpacing: -0.4, flexShrink: 1 },
+  dueValue: { fontSize: 13, fontWeight: '700', color: Colors.error },
+  track: { height: 5, borderRadius: 3, backgroundColor: Colors.surfaceSubtle, marginTop: 8, overflow: 'hidden' },
+  trackFill: { height: '100%', borderRadius: 3 },
+  trackCaption: { fontSize: 12, fontWeight: '600', color: Colors.textSecondary, marginTop: 6 },
+
   cardFooter: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    paddingTop: 12,
+    justifyContent: 'space-between',
+    gap: 12,
+    marginTop: 12,
+    paddingTop: 10,
     borderTopWidth: 1,
     borderTopColor: Colors.borderLight,
   },
-  footerInfo: {
+  footerInfo: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  footerText: { flex: 1, fontSize: 12, color: Colors.textTertiary, fontWeight: '500' },
+  pdfBtn: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  footerText: {
-    fontSize: 11,
-    color: Colors.textTertiary,
-    fontWeight: '500',
-  },
-  actionBtn: {
-    backgroundColor: Colors.primaryLight,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: Radii.sm,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  actionBtnText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: Colors.primaryDark,
-  },
-  centerBox: {
-    flex: 1,
-    paddingVertical: 60,
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 6,
+    minWidth: 76,
+    height: 38,
+    paddingHorizontal: 14,
+    borderRadius: Radii.pill,
+    backgroundColor: Colors.primaryLight,
   },
-  emptyMsg: {
-    marginTop: 12,
-    fontSize: 13,
-    color: Colors.textTertiary,
-    fontWeight: '600',
+  pdfBtnText: { fontSize: 13, fontWeight: '700', color: Colors.primary },
+
+  sheetReset: { fontSize: 14, fontWeight: '700', color: Colors.primary },
+  filterGroupLabel: { fontSize: 14, fontWeight: '700', color: Colors.text, marginTop: 14, marginBottom: 10 },
+  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  yearRow: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  yearNavBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.surfaceSubtle,
   },
+  yearNavText: { fontSize: 16, fontWeight: '800', color: Colors.text, minWidth: 48, textAlign: 'center' },
 });
 
 export default BillsScreen;

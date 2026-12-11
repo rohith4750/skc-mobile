@@ -18,8 +18,8 @@ const rawBaseQuery = fetchBaseQuery({
 const baseQueryWithReauth = async (args: any, api: any, extraOptions: any) => {
   let result = await rawBaseQuery(args, api, extraOptions);
   
-  if (result.error && (result.error.status === 401 || result.error.status === 403)) {
-    // Session is invalid/expired - purge token and boot back to Login Screen strictly
+  // 401 = session invalid/expired → sign out. 403 = "this role may not do that" → just an error, stay signed in.
+  if (result.error && result.error.status === 401) {
     await AsyncStorage.multiRemove(['auth_token', 'user']);
     triggerGlobalLogout();
   }
@@ -29,6 +29,10 @@ const baseQueryWithReauth = async (args: any, api: any, extraOptions: any) => {
 export const apiSlice = createApi({
   reducerPath: 'api',
   baseQuery: baseQueryWithReauth,
-  tagTypes: ['Order', 'Customer', 'Product', 'Stock', 'Material', 'Supervisor', 'Expense', 'Workforce'],
+  tagTypes: [
+    'Order', 'Customer', 'Product', 'Stock', 'Material', 'Supervisor', 'Expense', 'Workforce',
+    // feature areas
+    'Analytics', 'Event', 'KitchenPrep', 'Enquiry', 'Quotation', 'WorkforcePayment', 'User', 'Alert',
+  ],
   endpoints: () => ({}),
 });

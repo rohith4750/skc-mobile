@@ -1,12 +1,13 @@
 import React, { createContext, useState, useContext, useEffect, useCallback } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { login as apiLogin, logout as apiLogout } from './auth';
+import { login as apiLogin, pinLogin as apiPinLogin, logout as apiLogout } from './auth';
 
 interface AuthContextType {
   user: any;
   token: string | null;
   isLoading: boolean;
   signIn: (username: string, password: string) => Promise<any>;
+  signInWithPin: (pin: string) => Promise<any>;
   signOut: () => void;
 }
 
@@ -72,11 +73,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     loadStorageData();
   }, []);
 
-  const signIn = async (username: string, password: string) => {
-    console.log('Attempting sign in for:', username);
-    const result = await apiLogin(username, password);
-    console.log('Login result:', result.success ? 'Success' : 'Failed');
-    
+  const applyResult = (result: { success: boolean; token?: string; user?: any }) => {
     if (result.success && result.token) {
       setToken(result.token);
       setUser(result.user);
@@ -87,8 +84,21 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     return result;
   };
 
+  const signIn = async (username: string, password: string) => {
+    console.log('Attempting sign in for:', username);
+    const result = await apiLogin(username, password);
+    console.log('Login result:', result.success ? 'Success' : 'Failed');
+    return applyResult(result);
+  };
+
+  const signInWithPin = async (pin: string) => {
+    const result = await apiPinLogin(pin);
+    console.log('PIN login result:', result.success ? 'Success' : 'Failed');
+    return applyResult(result);
+  };
+
   return (
-    <AuthContext.Provider value={{ user, token, isLoading, signIn, signOut }}>
+    <AuthContext.Provider value={{ user, token, isLoading, signIn, signInWithPin, signOut }}>
       {children}
     </AuthContext.Provider>
   );

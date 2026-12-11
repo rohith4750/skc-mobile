@@ -1,41 +1,71 @@
-import React, { useState } from 'react';
-import {
-  StyleSheet,
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  ScrollView,
-  SafeAreaView,
-  KeyboardAvoidingView,
-  Platform,
-  ActivityIndicator,
-  Alert,
-  Switch,
-  StatusBar,
-} from 'react-native';
-import { ArrowLeft, Layers, Tag, Info, IndianRupee, Trash2, CheckCircle2 } from 'lucide-react-native';
-import { Colors, Shadows, Radii } from '../theme/colors';
+import React, { useMemo, useState } from 'react';
+import { StyleSheet, View, Text, ScrollView, KeyboardAvoidingView, Platform, Alert } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Check, Eye, Languages, Layers, NotebookText, Tag, Trash2, UtensilsCrossed, IndianRupee, Scale } from 'lucide-react-native';
+import { Colors, Radii, Shadows, Spacing } from '../theme/colors';
 import { useToast } from '../components/Toast';
-import { useCreateMenuItemMutation, useUpdateMenuItemMutation, useDeleteMenuItemMutation } from '../services/menuApi';
+import {
+  useCreateMenuItemMutation,
+  useUpdateMenuItemMutation,
+  useDeleteMenuItemMutation,
+  useGetMenuQuery,
+} from '../services/menuApi';
+import { Button, Chip, PressableScale, ScreenHeader } from '../components/ui';
+import { Field, FormSection, ToggleRow, fieldStyles } from '../components/menu/FormField';
+import { DEFAULT_MENU_TYPES, collectTypes, formatPrice, typeKey, typeLabel } from '../components/menu/menuUtils';
+
+const UNIT_PRESETS = ['PLATE', 'KG', 'PIECE', 'LITRE', 'BOX'];
+
+type FormState = {
+  name: string;
+  nameTelugu: string;
+  types: string[];
+  price: string;
+  description: string;
+  unit: string;
+  isCommon: boolean;
+  isActive: boolean;
+};
+
+type Errors = Partial<Record<'name' | 'types' | 'price', string>>;
 
 const MenuItemFormScreen = ({ route, navigation }: any) => {
   const { showToast } = useToast();
+  const insets = useSafeAreaInsets();
   const editItem = route.params?.item;
   const isEditing = !!editItem;
 
-  const [formData, setFormData] = useState({
+  const initialTypes: string[] = Array.isArray(editItem?.type)
+    ? editItem.type.filter(Boolean)
+    : editItem?.type
+    ? [editItem.type]
+    : ['LUNCH'];
+
+  const [formData, setFormData] = useState<FormState>({
     name: editItem?.name || '',
     nameTelugu: editItem?.nameTelugu || '',
-    type: Array.isArray(editItem?.type) ? editItem?.type[0] : (editItem?.type || 'LUNCH'),
-    price: editItem?.price?.toString() || '',
+    types: initialTypes,
+    price: editItem?.price !== undefined && editItem?.price !== null ? String(editItem.price) : '',
     description: editItem?.description || '',
     unit: editItem?.unit || 'PLATE',
     isCommon: editItem?.isCommon ?? false,
     isActive: editItem?.isActive ?? true,
   });
+  const [errors, setErrors] = useState<Errors>({});
 
-  const CATEGORIES = ['LUNCH', 'SNACKS', 'BREAKFAST', 'RETAIL'];
+  const set = <K extends keyof FormState>(key: K, value: FormState[K]) => {
+    setFormData((prev) => ({ ...prev, [key]: value }));
+    if (errors[key as keyof Errors]) setErrors((e) => ({ ...e, [key]: undefined }));
+  };
+
+  // Category options = types already used on the menu + the legacy defaults + this item's own types.
+  const { data: menu = [] } = useGetMenuQuery();
+  const typeOptions = useMemo(
+    () => collectTypes(menu, [...DEFAULT_MENU_TYPES, ...initialTypes]),
+    // initialTypes is derived from route params and stable for this screen instance
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [menu]
+  );
 
   const [createMenuItem, { isLoading: isCreating }] = useCreateMenuItemMutation();
   const [updateMenuItem, { isLoading: isUpdating }] = useUpdateMenuItemMutation();
@@ -43,22 +73,47 @@ const MenuItemFormScreen = ({ route, navigation }: any) => {
 
   const loading = isCreating || isUpdating || isDeleting;
 
-  const handleSave = async () => {
+  const toggleType = (value: string) => {
+    const key = typeKey(value);
+    const has = formData.types.some((t) => typeKey(t) === key);
+    set('types', has ? formData.types.filter((t) => typeKey(t) !== key) : [...formData.types, value]);
+  };
+
+  const validate = (data: FormState): Errors => {
+    const next: Errors = {};
+    if (!data.name.trim()) next.name = 'Dish name is required';
+    if (data.types.length === 0) next.types = 'Pick at least one category';
+    if (data.price.trim()) {
+      const p = Number(data.price.trim());
+      if (!isFinite(p) || p < 0) next.price = 'Enter a valid price';
+    }
+    return next;
+  };
+
+  const handleSave = async (overrides: Partial<FormState> = {}) => {
+    const data = { ...formData, ...overrides };
+    const nextErrors = validate(data);
+    setErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) {
+      showToast(Object.values(nextErrors)[0] as string, 'error');
+      return;
+    }
+
     try {
       const payload = {
-        name: formData.name,
-        nameTelugu: formData.nameTelugu,
-        type: [formData.type],
-        price: parseFloat(formData.price) || 0,
-        unit: formData.unit,
-        description: formData.description,
-        isCommon: formData.isCommon,
-        isActive: formData.isActive,
+        name: data.name.trim(),
+        nameTelugu: data.nameTelugu.trim(),
+        type: data.types,
+        price: parseFloat(data.price) || 0,
+        unit: data.unit.trim(),
+        description: data.description,
+        isCommon: data.isCommon,
+        isActive: data.isActive,
       };
 
       if (isEditing) {
         await updateMenuItem({ id: editItem.id, ...payload }).unwrap();
-        showToast('Item updated successfully', 'success');
+        showToast(overrides.isActive === false ? 'Dish deactivated' : 'Item updated successfully', 'success');
       } else {
         await createMenuItem(payload).unwrap();
         showToast('Item added to menu', 'success');
@@ -66,7 +121,7 @@ const MenuItemFormScreen = ({ route, navigation }: any) => {
       navigation.goBack();
     } catch (error: any) {
       console.error('Error saving menu item:', error);
-      const msg = error?.data?.error || 'We couldn\'t save this item.';
+      const msg = error?.data?.error || "We couldn't save this item.";
       showToast(msg, 'error');
     }
   };
@@ -74,371 +129,222 @@ const MenuItemFormScreen = ({ route, navigation }: any) => {
   const handleDelete = async () => {
     if (!isEditing) return;
 
-    Alert.alert(
-      'Confirm Delete',
-      'Are you sure you want to remove this dish?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { 
-          text: 'Delete', 
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await deleteMenuItem(editItem.id).unwrap();
-              showToast('Item deleted successfully', 'success');
-              navigation.goBack();
-            } catch (error: any) {
-              const backendError = error?.data?.error;
-              const details = error?.data?.details;
-              
-              if (backendError === 'Cannot delete item') {
-                Alert.alert(
-                  'Cannot Delete',
-                  details || 'This item is in use. Deactivate it instead?',
-                  [
-                    { text: 'Cancel', style: 'cancel' },
-                    { 
-                      text: 'Deactivate', 
-                      onPress: () => {
-                        setFormData({...formData, isActive: false});
-                        handleSave();
-                      }
-                    }
-                  ]
-                );
-              } else {
-                Alert.alert('Delete Failed', backendError || 'An error occurred while deleting.');
-              }
+    Alert.alert('Confirm Delete', 'Are you sure you want to remove this dish?', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await deleteMenuItem(editItem.id).unwrap();
+            showToast('Item deleted successfully', 'success');
+            navigation.goBack();
+          } catch (error: any) {
+            const backendError = error?.data?.error;
+            const details = error?.data?.details;
+
+            if (backendError === 'Cannot delete item') {
+              Alert.alert('Cannot Delete', details || 'This item is in use. Deactivate it instead?', [
+                { text: 'Cancel', style: 'cancel' },
+                {
+                  text: 'Deactivate',
+                  onPress: () => {
+                    // Pass the override directly: setState is async, so the old code saved
+                    // the stale form with isActive still true and nothing was deactivated.
+                    setFormData((prev) => ({ ...prev, isActive: false }));
+                    handleSave({ isActive: false });
+                  },
+                },
+              ]);
+            } else {
+              Alert.alert('Delete Failed', backendError || 'An error occurred while deleting.');
             }
           }
-        }
-      ]
-    );
+        },
+      },
+    ]);
   };
 
-  const renderInput = (
-    label: string, 
-    value: string, 
-    onChangeText: (text: string) => void, 
-    placeholder: string, 
-    icon: any,
-    keyboardType: any = 'default',
-    multiline: boolean = false
-  ) => {
-    const Icon = icon;
-    return (
-      <View style={styles.fieldGroup}>
-        <Text style={styles.fieldLabel}>{label}</Text>
-        <View style={[styles.fieldContent, multiline && styles.fieldArea]}>
-          <Icon size={16} color={Colors.textTertiary} style={styles.inputIcon} />
-          <TextInput
-            style={[styles.fieldText, multiline && styles.fieldInputArea]}
-            value={value}
-            onChangeText={onChangeText}
-            placeholder={placeholder}
-            placeholderTextColor={Colors.textTertiary}
-            keyboardType={keyboardType}
-            multiline={multiline}
-          />
-        </View>
-      </View>
-    );
-  };
+  const handleBack = () => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Home'));
+
+  const pricePreview = formatPrice(formData.price.trim() ? formData.price : null);
 
   return (
-    <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="dark-content" />
-      <KeyboardAvoidingView 
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={{ flex: 1 }}
-      >
-        <View style={styles.header}>
-          <TouchableOpacity 
-            onPress={() => navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Home')} 
-            style={styles.navBtn}
-            activeOpacity={0.7}
-          >
-            <ArrowLeft size={20} color={Colors.text} />
-          </TouchableOpacity>
-          <View style={styles.headerInfo}>
-             <Text style={styles.headerTitle}>{isEditing ? 'Edit Dish' : 'Add Dish'}</Text>
-             <Text style={styles.headerSub}>{isEditing ? 'Modify dish details' : 'Add to catering menu'}</Text>
-          </View>
-          {isEditing && (
-            <TouchableOpacity 
-              style={styles.deleteBtn} 
+    <View style={styles.container}>
+      <ScreenHeader
+        title={isEditing ? 'Edit dish' : 'Add dish'}
+        subtitle={isEditing ? editItem?.name || 'Update dish details' : 'Add to the catering menu'}
+        onBack={handleBack}
+        right={
+          isEditing ? (
+            <PressableScale
+              style={styles.deleteBtn}
               onPress={handleDelete}
               disabled={loading}
-              activeOpacity={0.7}
+              accessibilityLabel="Delete dish"
+              hitSlop={4}
             >
-              <Trash2 size={18} color={Colors.error} />
-            </TouchableOpacity>
-          )}
-        </View>
+              <Trash2 size={19} color={Colors.error} strokeWidth={2.1} />
+            </PressableScale>
+          ) : undefined
+        }
+      />
 
-        <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
-          <View style={[styles.formSection, Shadows.small]}>
-            <Text style={styles.sectionTitle}>Basic Details</Text>
-            
-            {renderInput('Dish Name *', formData.name, (t) => setFormData({...formData, name: t}), 'Enter dish name', Layers)}
-            {renderInput('Telugu Name', formData.nameTelugu, (t) => setFormData({...formData, nameTelugu: t}), 'తెలుగు పేరు', Tag)}
-            
-            <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>Category</Text>
-              <View style={styles.categoryGrid}>
-                {CATEGORIES.map(cat => (
-                  <TouchableOpacity
-                    key={cat}
-                    onPress={() => setFormData({ ...formData, type: cat })}
-                    style={[styles.categoryTab, formData.type === cat && styles.activeTab]}
-                    activeOpacity={0.7}
-                  >
-                    <Text style={[styles.categoryText, formData.type === cat && styles.activeTabText]}>{cat}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
+        <ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          <FormSection title="Dish details" subtitle="Shown on menus and quotations" icon={UtensilsCrossed}>
+            <Field
+              label="Dish name"
+              required
+              icon={Layers}
+              value={formData.name}
+              onChangeText={(t) => set('name', t)}
+              placeholder="e.g. Veg Biryani"
+              error={errors.name}
+              autoCapitalize="words"
+              returnKeyType="next"
+            />
+            <Field
+              label="Telugu name"
+              icon={Languages}
+              value={formData.nameTelugu}
+              onChangeText={(t) => set('nameTelugu', t)}
+              placeholder="తెలుగు పేరు"
+            />
+            <Field
+              label="Description"
+              icon={NotebookText}
+              value={formData.description}
+              onChangeText={(t) => set('description', t)}
+              placeholder="Brief item description…"
+              multiline
+              style={{ marginBottom: 0 }}
+            />
+          </FormSection>
+
+          <FormSection title="Category" subtitle="Pick one or more meal types" icon={Tag}>
+            <View style={fieldStyles.chipWrap}>
+              {typeOptions.map((opt) => (
+                <Chip
+                  key={opt.key}
+                  label={typeLabel(opt.value)}
+                  active={formData.types.some((t) => typeKey(t) === opt.key)}
+                  onPress={() => toggleType(opt.value)}
+                />
+              ))}
             </View>
-          </View>
+            {!!errors.types && <Text style={styles.errorText}>{errors.types}</Text>}
+          </FormSection>
 
-          <View style={[styles.formSection, Shadows.small]}>
-            <Text style={styles.sectionTitle}>Pricing</Text>
-            
-            <View style={styles.rowFields}>
-              <View style={{ flex: 1.5 }}>
-                {renderInput('Base Price (₹) *', formData.price, (t) => setFormData({...formData, price: t}), '0.00', IndianRupee, 'numeric')}
-              </View>
-              <View style={{ flex: 1 }}>
-                {renderInput('Unit', formData.unit, (t) => setFormData({...formData, unit: t}), 'PLATE/KG', Info)}
-              </View>
-            </View>
-
-            {renderInput('Description', formData.description, (t) => setFormData({...formData, description: t}), 'Brief item description...', Info, 'default', true)}
-          </View>
-
-          <View style={[styles.formSection, Shadows.small]}>
-            <Text style={styles.sectionTitle}>Settings</Text>
-            
-            <View style={styles.toggleRow}>
-              <View>
-                <Text style={styles.toggleLabel}>Common Item</Text>
-                <Text style={styles.toggleSub}>Fast selector item</Text>
-              </View>
-              <Switch
-                value={formData.isCommon}
-                onValueChange={(v) => setFormData({...formData, isCommon: v})}
-                trackColor={{ false: Colors.border, true: Colors.primaryLight }}
-                thumbColor={formData.isCommon ? Colors.primary : Colors.textTertiary}
+          <FormSection title="Pricing" subtitle="Base price per unit" icon={IndianRupee}>
+            <View style={styles.row2}>
+              <Field
+                style={{ flex: 1.2 }}
+                label="Base price"
+                prefix="₹"
+                value={formData.price}
+                onChangeText={(t) => set('price', t.replace(/[^0-9.]/g, ''))}
+                placeholder="0"
+                keyboardType="decimal-pad"
+                error={errors.price}
+              />
+              <Field
+                style={{ flex: 1 }}
+                label="Unit"
+                icon={Scale}
+                value={formData.unit}
+                onChangeText={(t) => set('unit', t)}
+                placeholder="PLATE"
+                autoCapitalize="characters"
               />
             </View>
-
-            <View style={styles.toggleRow}>
-              <View>
-                <Text style={styles.toggleLabel}>Active Status</Text>
-                <Text style={styles.toggleSub}>Visible in menu</Text>
-              </View>
-              <Switch
-                value={formData.isActive}
-                onValueChange={(v) => setFormData({...formData, isActive: v})}
-                trackColor={{ false: Colors.border, true: Colors.successLight }}
-                thumbColor={formData.isActive ? Colors.success : Colors.textTertiary}
-              />
+            <View style={fieldStyles.chipWrap}>
+              {UNIT_PRESETS.map((u) => (
+                <Chip
+                  key={u}
+                  label={u.charAt(0) + u.slice(1).toLowerCase()}
+                  active={formData.unit.trim().toUpperCase() === u}
+                  onPress={() => set('unit', u)}
+                />
+              ))}
             </View>
-          </View>
+          </FormSection>
 
-          <View style={{ height: 40 }} />
+          <FormSection title="Visibility" icon={Eye} style={{ marginBottom: 0 }}>
+            <ToggleRow
+              label="Active on menu"
+              description="Hidden dishes can't be added to new orders"
+              value={formData.isActive}
+              onValueChange={(v) => set('isActive', v)}
+              tint={Colors.success}
+            />
+            <ToggleRow
+              label="Common item"
+              description="Shows in the quick-pick list when building orders"
+              value={formData.isCommon}
+              onValueChange={(v) => set('isCommon', v)}
+              last
+            />
+          </FormSection>
         </ScrollView>
 
-        <View style={styles.actionFooter}>
-           <TouchableOpacity 
-             style={[styles.confirmBtn, loading && styles.btnDisabled]} 
-             onPress={handleSave}
-             disabled={loading}
-             activeOpacity={0.8}
-           >
-             {loading ? <ActivityIndicator color={Colors.white} size="small" /> : <CheckCircle2 size={18} color={Colors.white} />}
-             <Text style={styles.confirmText}>{isEditing ? 'Update Dish' : 'Save Dish'}</Text>
-           </TouchableOpacity>
+        {/* Sticky save bar */}
+        <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={styles.barLabel} numberOfLines={1}>
+              {formData.name.trim() || 'New dish'}
+            </Text>
+            <Text style={styles.barValue} numberOfLines={1}>
+              {pricePreview || '₹0'}
+              {!!formData.unit.trim() && <Text style={styles.barUnit}> / {formData.unit.trim().toLowerCase()}</Text>}
+            </Text>
+          </View>
+          <Button
+            title={isEditing ? 'Save changes' : 'Save dish'}
+            icon={Check}
+            onPress={() => handleSave()}
+            loading={isCreating || isUpdating}
+            disabled={loading}
+            style={{ minWidth: 150 }}
+          />
         </View>
       </KeyboardAvoidingView>
-    </SafeAreaView>
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 18,
-    paddingTop: Platform.OS === 'ios' ? 12 : (StatusBar.currentHeight ? StatusBar.currentHeight + 12 : 36),
-    paddingBottom: 14,
-    backgroundColor: Colors.white,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
-  },
-  navBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: Radii.md,
-    backgroundColor: Colors.background,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 12,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  headerInfo: {
-    flex: 1,
-  },
+  container: { flex: 1, backgroundColor: Colors.background },
+  scrollContent: { padding: Spacing.screen, paddingBottom: 32 },
   deleteBtn: {
-    width: 38,
-    height: 38,
+    width: 44,
+    height: 44,
     borderRadius: Radii.md,
+    alignItems: 'center',
+    justifyContent: 'center',
     backgroundColor: Colors.errorLight,
-    justifyContent: 'center',
-    alignItems: 'center',
   },
-  headerTitle: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: Colors.text,
-    letterSpacing: -0.3,
-  },
-  headerSub: {
-    fontSize: 11,
-    color: Colors.textSecondary,
-    marginTop: 1,
-  },
-  content: {
-    flex: 1,
-    padding: 18,
-  },
-  formSection: {
-    backgroundColor: Colors.white,
-    borderRadius: Radii.xl,
-    padding: 16,
-    marginBottom: 14,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  sectionTitle: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: Colors.primaryDark,
-    marginBottom: 12,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
-  fieldGroup: {
-    marginBottom: 12,
-  },
-  fieldLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: Colors.textSecondary,
-    marginBottom: 6,
-  },
-  fieldContent: {
+  row2: { flexDirection: 'row', gap: 12 },
+  errorText: { fontSize: 12, fontWeight: '600', color: Colors.error, marginTop: 10 },
+  bottomBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Colors.background,
-    borderRadius: Radii.md,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    paddingHorizontal: 12,
+    gap: 14,
+    paddingHorizontal: Spacing.screen,
+    paddingTop: 12,
+    backgroundColor: Colors.surface,
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
+    ...Shadows.large,
   },
-  inputIcon: {
-    marginRight: 8,
-  },
-  fieldArea: {
-    alignItems: 'flex-start',
-    paddingTop: 10,
-  },
-  fieldText: {
-    flex: 1,
-    height: 42,
-    fontSize: 14,
-    color: Colors.text,
-  },
-  fieldInputArea: {
-    height: 80,
-    textAlignVertical: 'top',
-  },
-  categoryGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  categoryTab: {
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    borderRadius: Radii.pill,
-    backgroundColor: Colors.background,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  activeTab: {
-    backgroundColor: Colors.primary,
-    borderColor: Colors.primary,
-  },
-  categoryText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: Colors.textSecondary,
-  },
-  activeTabText: {
-    color: Colors.white,
-    fontWeight: '700',
-  },
-  rowFields: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  toggleRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 8,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.borderLight,
-  },
-  toggleLabel: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: Colors.text,
-  },
-  toggleSub: {
-    fontSize: 11,
-    color: Colors.textTertiary,
-    marginTop: 1,
-  },
-  actionFooter: {
-    padding: 18,
-    backgroundColor: Colors.white,
-    borderTopWidth: 1,
-    borderTopColor: Colors.border,
-  },
-  confirmBtn: {
-    backgroundColor: Colors.primary,
-    height: 48,
-    borderRadius: Radii.md,
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: 8,
-    ...Shadows.small,
-  },
-  btnDisabled: {
-    opacity: 0.6,
-  },
-  confirmText: {
-    color: Colors.white,
-    fontSize: 15,
-    fontWeight: '700',
-  },
+  barLabel: { fontSize: 12, fontWeight: '600', color: Colors.textSecondary },
+  barValue: { fontSize: 21, fontWeight: '800', color: Colors.text, letterSpacing: -0.5 },
+  barUnit: { fontSize: 13, fontWeight: '600', color: Colors.textTertiary, letterSpacing: 0 },
 });
 
 export default MenuItemFormScreen;

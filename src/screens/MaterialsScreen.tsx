@@ -1,315 +1,403 @@
 import React, { useState, useCallback, useMemo } from 'react';
-import {
-  StyleSheet,
-  View,
-  Text,
-  FlatList,
-  TouchableOpacity,
-  ActivityIndicator,
-  RefreshControl,
-  SafeAreaView,
-  TextInput,
-  Alert,
-  Platform,
-  StatusBar
-} from 'react-native';
-import { Package, Plus, Search, AlertTriangle, ArrowLeft } from 'lucide-react-native';
-import { Colors, Shadows, Radii } from '../theme/colors';
+import { StyleSheet, View, Text, FlatList, RefreshControl, ScrollView, Alert, Pressable } from 'react-native';
+import { AlertTriangle, CheckCircle2, ChevronRight, CookingPot, Package, Plus, X } from 'lucide-react-native';
+import { Colors, Radii, Shadows, Spacing } from '../theme/colors';
 import { useGetMaterialsQuery } from '../services/adminApi';
+import { Chip, EmptyState, PressableScale, ScreenHeader, SearchBar, SkeletonCard } from '../components/ui';
+import { useGetVesselInventoryQuery } from '../components/inventory/inventoryApi';
+import { StockCard, VesselCard } from '../components/inventory/InventoryCards';
+import StockTransactionSheet, { TxnType } from '../components/inventory/StockTransactionSheet';
+import AddMaterialSheet from '../components/inventory/AddMaterialSheet';
+import { categoryMeta, getStockLevel, isLowLevel, toNum, StockLevel } from '../components/inventory/inventoryUtils';
+
+type Tab = 'stock' | 'vessels';
+type Row = { item: any; qty: number; min: number | null; max: number | null; level: StockLevel };
+
+const ALL = '__all__';
+const LEVEL_ORDER: Record<StockLevel, number> = { out: 0, low: 1, ok: 2, untracked: 2 };
 
 const MaterialsScreen = ({ navigation }: any) => {
+  const [tab, setTab] = useState<Tab>('stock');
   const [searchQuery, setSearchQuery] = useState('');
+  const [category, setCategory] = useState<string>(ALL);
+  const [lowOnly, setLowOnly] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [txn, setTxn] = useState<{ item: any; type: TxnType } | null>(null);
+  const [txnVisible, setTxnVisible] = useState(false);
+  const [addVisible, setAddVisible] = useState(false);
 
-  const { 
-    data: stock = [], 
-    isLoading, 
-    isFetching, 
-    refetch 
+  const {
+    data: stockData,
+    isLoading,
+    error,
+    refetch,
   } = useGetMaterialsQuery(undefined, {
-    refetchOnMountOrArgChange: true
+    refetchOnMountOrArgChange: true,
   });
 
-  const onRefresh = useCallback(() => {
-    refetch();
-  }, [refetch]);
+  const {
+    data: vesselData,
+    isLoading: vesselsLoading,
+    error: vesselsError,
+    refetch: refetchVessels,
+  } = useGetVesselInventoryQuery(undefined, { refetchOnMountOrArgChange: true });
 
-  const handleSearch = useCallback((text: string) => {
-    setSearchQuery(text);
-  }, []);
+  const stock = useMemo(() => (Array.isArray(stockData) ? stockData : []), [stockData]);
+  const vessels = useMemo(() => (Array.isArray(vesselData) ? vesselData : []), [vesselData]);
 
-  const filteredStock = useMemo(() => {
-    return stock.filter(item => {
-      const query = searchQuery.toLowerCase();
-      return (
-        item.name?.toLowerCase().includes(query) ||
-        item.category?.toLowerCase().includes(query)
-      );
+  // Quantities arrive as Decimal strings, so compare as numbers (string compare said "12" <= "5").
+  const stockRows: Row[] = useMemo(
+    () =>
+      stock.map((item) => {
+        const qty = toNum(item.currentStock) ?? 0;
+        const min = toNum(item.minStock);
+        return { item, qty, min, max: toNum(item.maxStock), level: getStockLevel(qty, min) };
+      }),
+    [stock]
+  );
+  const vesselRows: Row[] = useMemo(
+    () =>
+      vessels.map((item) => {
+        const qty = toNum(item.quantity) ?? 0;
+        const min = toNum(item.minQuantity ?? item.minimumQuantity);
+        return { item, qty, min, max: null, level: getStockLevel(qty, min) };
+      }),
+    [vessels]
+  );
+
+  const rows = tab === 'stock' ? stockRows : vesselRows;
+  const loading = tab === 'stock' ? isLoading : vesselsLoading;
+  const loadError = tab === 'stock' ? error : vesselsError;
+  const lowCount = useMemo(() => rows.filter((r) => isLowLevel(r.level)).length, [rows]);
+
+  const categoryCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    rows.forEach((r) => {
+      const key = categoryMeta(r.item.category).value;
+      map.set(key, (map.get(key) || 0) + 1);
     });
-  }, [stock, searchQuery]);
+    return Array.from(map.entries()).sort((a, b) => b[1] - a[1]);
+  }, [rows]);
 
-  const renderStockItem = ({ item }: { item: any }) => {
-    const isLow = item.minStock !== null && item.currentStock <= item.minStock;
+  const filteredRows = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    return rows
+      .filter((r) => {
+        if (query) {
+          const matches =
+            r.item.name?.toLowerCase().includes(query) ||
+            r.item.category?.toLowerCase().includes(query) ||
+            categoryMeta(r.item.category).label.toLowerCase().includes(query);
+          if (!matches) return false;
+        }
+        if (category !== ALL && categoryMeta(r.item.category).value !== category) return false;
+        if (lowOnly && !isLowLevel(r.level)) return false;
+        return true;
+      })
+      .sort((a, b) => LEVEL_ORDER[a.level] - LEVEL_ORDER[b.level]);
+  }, [rows, searchQuery, category, lowOnly]);
+
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await Promise.all([refetch(), refetchVessels()]);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [refetch, refetchVessels]);
+
+  const switchTab = (next: Tab) => {
+    if (next === tab) return;
+    setTab(next);
+    setCategory(ALL);
+    setLowOnly(false);
+  };
+
+  const openTxn = useCallback((item: any, type: TxnType) => {
+    setTxn({ item, type });
+    setTxnVisible(true);
+  }, []);
+  const onStockIn = useCallback((item: any) => openTxn(item, 'in'), [openTxn]);
+  const onStockOut = useCallback((item: any) => openTxn(item, 'out'), [openTxn]);
+
+  const handleAdd = () => {
+    if (tab === 'stock') setAddVisible(true);
+    else Alert.alert('Add Vessel', 'Manage vessels on the web dashboard.');
+  };
+
+  const handleBack = () => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Home'));
+
+  const hasFilter = !!searchQuery.trim() || category !== ALL || lowOnly;
+  const resetFilters = () => {
+    setSearchQuery('');
+    setCategory(ALL);
+    setLowOnly(false);
+  };
+
+  const noun = tab === 'stock' ? 'material' : 'item';
+  const subtitle = `${stock.length} raw materials · ${vessels.length} vessels`;
+
+  const renderBanner = () => {
+    if (loading || rows.length === 0) return null;
+    if (lowCount === 0) {
+      return (
+        <View style={[styles.banner, { backgroundColor: Colors.successLight }]}>
+          <View style={[styles.bannerIcon, { backgroundColor: Colors.white }]}>
+            <CheckCircle2 size={18} color={Colors.success} strokeWidth={2.3} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.bannerTitle, { color: Colors.success }]}>All stocked up</Text>
+            <Text style={styles.bannerText}>Nothing is below its minimum level.</Text>
+          </View>
+        </View>
+      );
+    }
     return (
-      <View style={[styles.stockCard, Shadows.small]}>
-        <View style={styles.cardHeader}>
-          <View style={[styles.iconContainer, { backgroundColor: isLow ? Colors.errorLight : Colors.primaryLight }]}>
-             <Package size={18} color={isLow ? Colors.error : Colors.primaryDark} />
-          </View>
-          <View style={styles.headerInfo}>
-             <Text style={styles.itemName}>{item.name}</Text>
-             <Text style={styles.categoryText}>{item.category || 'General'}</Text>
-          </View>
-          {isLow && (
-            <View style={styles.lowBadge}>
-               <AlertTriangle size={10} color={Colors.error} />
-               <Text style={styles.lowText}>LOW</Text>
-            </View>
-          )}
+      <Pressable
+        onPress={() => setLowOnly((v) => !v)}
+        style={({ pressed }) => [styles.banner, styles.bannerLow, pressed && { opacity: 0.85 }]}
+        accessibilityRole="button"
+        accessibilityLabel={lowOnly ? 'Show all items' : 'Show only low stock items'}
+      >
+        <View style={[styles.bannerIcon, { backgroundColor: Colors.white }]}>
+          <AlertTriangle size={18} color={Colors.error} strokeWidth={2.3} />
         </View>
-
-        <View style={styles.stockDetails}>
-           <View style={styles.detailItem}>
-              <Text style={styles.detailLabel}>CURRENT STOCK</Text>
-              <Text style={[styles.detailValue, isLow && { color: Colors.error }]}>
-                {item.currentStock} {item.unit || 'units'}
-              </Text>
-           </View>
-           <View style={styles.detailDivider} />
-           <View style={styles.detailItem}>
-              <Text style={styles.detailLabel}>MINIMUM REQUIRED</Text>
-              <Text style={styles.detailValue}>{item.minStock || '-'}</Text>
-           </View>
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.bannerTitle, { color: Colors.error }]}>
+            {lowCount} {lowCount === 1 ? 'item' : 'items'} low
+          </Text>
+          <Text style={styles.bannerText}>{lowOnly ? 'Showing low items only' : 'At or below minimum — tap to review'}</Text>
         </View>
-      </View>
+        {lowOnly ? (
+          <View style={styles.bannerAction}>
+            <X size={14} color={Colors.error} strokeWidth={2.6} />
+            <Text style={styles.bannerActionText}>Show all</Text>
+          </View>
+        ) : (
+          <ChevronRight size={18} color={Colors.error} />
+        )}
+      </Pressable>
     );
   };
 
   return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.header}>
-        <View style={styles.titleRow}>
-          <TouchableOpacity 
-            onPress={() => navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Home')}
-            style={styles.backBtn}
-            activeOpacity={0.7}
+    <View style={styles.container}>
+      <ScreenHeader
+        title="Inventory"
+        subtitle={subtitle}
+        onBack={handleBack}
+        right={
+          <PressableScale
+            style={styles.addBtn}
+            onPress={handleAdd}
+            accessibilityLabel={tab === 'stock' ? 'Add raw material' : 'Add vessel'}
+            hitSlop={4}
           >
-            <ArrowLeft size={20} color={Colors.text} />
-          </TouchableOpacity>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.title}>Inventory</Text>
-            <Text style={styles.subtitle}>{stock.length} materials tracked</Text>
-          </View>
-          <TouchableOpacity 
-            style={styles.addButton}
-            onPress={() => Alert.alert('Add Material', 'Manage materials on the web dashboard.')}
-            activeOpacity={0.8}
-          >
-            <Plus size={18} color={Colors.white} />
-          </TouchableOpacity>
+            <Plus size={22} color={Colors.white} strokeWidth={2.6} />
+          </PressableScale>
+        }
+      >
+        <View style={styles.segmented}>
+          {([
+            { key: 'stock', label: 'Raw stock', icon: Package, count: stock.length },
+            { key: 'vessels', label: 'Vessels', icon: CookingPot, count: vessels.length },
+          ] as const).map((t) => {
+            const active = tab === t.key;
+            const Icon = t.icon;
+            return (
+              <Pressable
+                key={t.key}
+                onPress={() => switchTab(t.key)}
+                style={[styles.segment, active && styles.segmentActive]}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
+              >
+                <Icon size={16} color={active ? Colors.primary : Colors.textSecondary} strokeWidth={2.2} />
+                <Text style={[styles.segmentText, active && styles.segmentTextActive]} numberOfLines={1}>
+                  {t.label}
+                </Text>
+                <View style={[styles.segmentCount, active && { backgroundColor: Colors.primary }]}>
+                  <Text style={[styles.segmentCountText, active && { color: Colors.white }]}>{t.count}</Text>
+                </View>
+              </Pressable>
+            );
+          })}
         </View>
 
-        <View style={styles.searchContainer}>
-          <Search size={18} color={Colors.textTertiary} />
-          <TextInput
-            style={styles.searchInput}
-            placeholder="Search materials..."
-            value={searchQuery}
-            onChangeText={handleSearch}
-            placeholderTextColor={Colors.textTertiary}
-          />
-        </View>
-      </View>
+        <SearchBar
+          style={{ marginTop: 12 }}
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+          placeholder={tab === 'stock' ? 'Search materials or category' : 'Search vessels or category'}
+        />
 
-      {isLoading ? (
-        <View style={styles.centerContainer}>
-          <ActivityIndicator size="large" color={Colors.primary} />
+        {categoryCounts.length > 1 && (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.chipRow}
+            style={styles.chipScroll}
+          >
+            <Chip label="All" count={rows.length} active={category === ALL} onPress={() => setCategory(ALL)} />
+            {categoryCounts.map(([key, count]) => {
+              const meta = categoryMeta(key);
+              return (
+                <Chip
+                  key={key}
+                  icon={meta.icon}
+                  label={meta.label}
+                  count={count}
+                  active={category === key}
+                  onPress={() => setCategory(key)}
+                />
+              );
+            })}
+          </ScrollView>
+        )}
+      </ScreenHeader>
+
+      {loading ? (
+        <View style={styles.listContent}>
+          {[0, 1, 2].map((i) => (
+            <SkeletonCard key={i} />
+          ))}
         </View>
+      ) : loadError && rows.length === 0 ? (
+        <EmptyState
+          icon={AlertTriangle}
+          title={tab === 'stock' ? "Couldn't load raw stock" : "Couldn't load vessels"}
+          message="Check your connection and try again."
+          actionLabel="Retry"
+          onAction={onRefresh}
+        />
       ) : (
         <FlatList
-          data={filteredStock}
-          renderItem={renderStockItem}
-          keyExtractor={(item) => item.id}
+          data={filteredRows}
+          keyExtractor={(r) => r.item.id}
+          renderItem={({ item: r }) =>
+            tab === 'stock' ? (
+              <StockCard
+                item={r.item}
+                qty={r.qty}
+                min={r.min}
+                max={r.max}
+                level={r.level}
+                onStockIn={onStockIn}
+                onStockOut={onStockOut}
+              />
+            ) : (
+              <VesselCard item={r.item} qty={r.qty} min={r.min} level={r.level} />
+            )
+          }
+          ListHeaderComponent={renderBanner() ?? undefined}
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           refreshControl={
-            <RefreshControl 
-              refreshing={isFetching} 
-              onRefresh={onRefresh} 
-              tintColor={Colors.primary} 
-            />
+            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.primary} colors={[Colors.primary]} />
           }
           ListEmptyComponent={
-            <View style={styles.centerContainer}>
-              <Package size={48} color={Colors.border} />
-              <Text style={styles.emptyText}>No materials found</Text>
-            </View>
+            <EmptyState
+              icon={tab === 'stock' ? Package : CookingPot}
+              title={hasFilter ? `No ${noun}s match` : tab === 'stock' ? 'No raw materials yet' : 'No vessels tracked yet'}
+              message={
+                hasFilter
+                  ? 'Try a different search or category.'
+                  : tab === 'stock'
+                  ? 'Add rice, oil, gas and other supplies to track stock levels.'
+                  : 'Vessels and hardware added on the web dashboard will show here.'
+              }
+              actionLabel={hasFilter ? 'Clear filters' : tab === 'stock' ? 'Add material' : undefined}
+              onAction={hasFilter ? resetFilters : tab === 'stock' ? () => setAddVisible(true) : undefined}
+            />
           }
         />
       )}
-    </SafeAreaView>
+
+      <StockTransactionSheet
+        visible={txnVisible}
+        item={txn?.item ?? null}
+        initialType={txn?.type ?? 'in'}
+        onClose={() => setTxnVisible(false)}
+      />
+      <AddMaterialSheet visible={addVisible} onClose={() => setAddVisible(false)} />
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
-  centerContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingVertical: 60,
-  },
-  header: {
-    backgroundColor: Colors.white,
-    paddingTop: Platform.OS === 'ios' ? 12 : (StatusBar.currentHeight ? StatusBar.currentHeight + 12 : 36),
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
-  },
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 18,
-    marginBottom: 16,
-  },
-  title: {
-    fontSize: 22,
-    fontWeight: '800',
-    color: Colors.text,
-    letterSpacing: -0.4,
-  },
-  subtitle: {
-    fontSize: 12,
-    color: Colors.textSecondary,
-    marginTop: 1,
-  },
-  backBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: Radii.md,
-    backgroundColor: Colors.background,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 12,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  addButton: {
-    backgroundColor: Colors.primary,
-    width: 38,
-    height: 38,
-    borderRadius: Radii.md,
-    justifyContent: 'center',
-    alignItems: 'center',
-    ...Shadows.small,
-  },
-  searchContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.background,
-    marginHorizontal: 18,
-    paddingHorizontal: 14,
-    borderRadius: Radii.md,
+  container: { flex: 1, backgroundColor: Colors.background },
+  addBtn: {
+    width: 44,
     height: 44,
-    marginBottom: 16,
-    gap: 8,
-    borderWidth: 1,
-    borderColor: Colors.border,
+    borderRadius: Radii.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.primary,
+    ...Shadows.brandGlow,
   },
-  searchInput: {
+
+  segmented: {
+    flexDirection: 'row',
+    backgroundColor: Colors.surfaceSubtle,
+    borderRadius: Radii.md,
+    padding: 4,
+    marginTop: 12,
+  },
+  segment: {
     flex: 1,
-    fontSize: 14,
-    color: Colors.text,
-  },
-  listContent: {
-    padding: 18,
-    paddingBottom: 40,
-  },
-  stockCard: {
-    backgroundColor: Colors.white,
-    borderRadius: Radii.xl,
-    padding: 14,
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  cardHeader: {
+    minWidth: 0,
+    height: 44,
+    borderRadius: 9,
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 12,
-  },
-  iconContainer: {
-    width: 38,
-    height: 38,
-    borderRadius: Radii.md,
     justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 6,
+  },
+  segmentActive: { backgroundColor: Colors.white, ...Shadows.small },
+  segmentText: { flexShrink: 1, fontSize: 14, fontWeight: '600', color: Colors.textSecondary },
+  segmentTextActive: { color: Colors.primary, fontWeight: '800' },
+  segmentCount: {
+    minWidth: 22,
+    height: 20,
+    paddingHorizontal: 6,
+    borderRadius: 10,
+    backgroundColor: Colors.border,
     alignItems: 'center',
+    justifyContent: 'center',
   },
-  headerInfo: {
-    flex: 1,
-    marginLeft: 12,
+  segmentCountText: { fontSize: 11, fontWeight: '800', color: Colors.textSecondary },
+
+  chipScroll: { marginHorizontal: -Spacing.screen },
+  chipRow: { gap: 8, paddingHorizontal: Spacing.screen, paddingTop: 12 },
+
+  // Bottom padding clears the floating tab bar.
+  listContent: { padding: Spacing.screen, paddingBottom: 112, flexGrow: 1 },
+
+  banner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 14,
+    marginBottom: Spacing.md,
+    borderRadius: Radii.lg,
   },
-  itemName: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: Colors.text,
-  },
-  categoryText: {
-    fontSize: 11,
-    color: Colors.textSecondary,
-    marginTop: 1,
-  },
-  lowBadge: {
+  bannerLow: { backgroundColor: Colors.errorLight, borderWidth: 1, borderColor: Colors.primarySoft, minHeight: 64 },
+  bannerIcon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  bannerTitle: { fontSize: 15, fontWeight: '800', letterSpacing: -0.2 },
+  bannerText: { fontSize: 12.5, color: Colors.textSecondary, marginTop: 1 },
+  bannerAction: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: Colors.errorLight,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingHorizontal: 10,
+    height: 32,
     borderRadius: Radii.pill,
+    backgroundColor: Colors.white,
   },
-  lowText: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: Colors.error,
-  },
-  stockDetails: {
-    flexDirection: 'row',
-    backgroundColor: Colors.background,
-    borderRadius: Radii.md,
-    padding: 12,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: Colors.borderLight,
-  },
-  detailItem: {
-    flex: 1,
-    alignItems: 'center',
-  },
-  detailDivider: {
-    width: 1,
-    height: 24,
-    backgroundColor: Colors.borderLight,
-  },
-  detailLabel: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: Colors.textTertiary,
-    marginBottom: 2,
-    letterSpacing: 0.5,
-  },
-  detailValue: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: Colors.text,
-  },
-  emptyText: {
-    marginTop: 12,
-    fontSize: 13,
-    color: Colors.textTertiary,
-    fontWeight: '600',
-  },
+  bannerActionText: { fontSize: 12.5, fontWeight: '800', color: Colors.error },
 });
 
 export default MaterialsScreen;
