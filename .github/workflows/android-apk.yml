@@ -34,11 +34,41 @@ jobs:
       - name: Generate native Android project
         run: npx expo prebuild --platform android --clean --no-install
 
-      - name: Build release APK
+      # The APK is signed with SKC's private release key (stored as GitHub secrets), never the
+      # public Android debug key, so nobody else can publish an "update" that installs over it.
+      - name: Prepare signing key
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "::error::Signing secrets are missing. Add ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD under Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/skc-release.jks"
+
+      - name: Build release APK (signed with the SKC key)
         working-directory: android
-        run: ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
+        run: >-
+          ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
+          -Pandroid.injected.signing.store.file="$RUNNER_TEMP/skc-release.jks"
+          -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASSWORD"
+          -Pandroid.injected.signing.key.alias="$ANDROID_KEY_ALIAS"
+          -Pandroid.injected.signing.key.password="$ANDROID_KEY_PASSWORD"
         env:
           GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx4g
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+
+      # Safety net: refuse to publish unless the APK carries the SKC key's fingerprint.
+      - name: Check the APK is signed with the SKC key
+        run: |
+          APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner"
+          "$APKSIGNER" verify --print-certs android/app/build/outputs/apk/release/app-release.apk | tee signer.txt
+          if ! grep -qi "certificate SHA-256 digest: 8a5ce1073b131160038318a47ffcc926d8457ed69b84953fc4d350e44659c964" signer.txt; then
+            echo "::error::The APK is not signed with the SKC release key. Not publishing it."
+            exit 1
+          fi
 
       - name: Name the APK
         id: apk
@@ -53,5 +83,5 @@ jobs:
         with:
           tag_name: ${{ steps.apk.outputs.tag }}
           name: SKC Caterers ${{ steps.apk.outputs.tag }}
-          body: "Download the APK below and install it on your Android phone (allow installs from this source if asked)."
+          body: "Download the APK below and install it on your Android phone (allow installs from this source if asked). If Android says 'App not installed', uninstall the old SKC Caterers app first, then install this one."
           files: dist-apk/*.apk

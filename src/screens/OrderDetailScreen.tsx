@@ -1,12 +1,16 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, Alert, Linking, RefreshControl, ActivityIndicator, Pressable } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Alert, Linking, RefreshControl, ActivityIndicator, Pressable, LayoutAnimation } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import {
   AlertTriangle,
   CalendarDays,
   Check,
   CheckCircle2,
   ChefHat,
+  ChevronDown,
+  ChevronUp,
   Clock,
+  Copy,
   FileText,
   History,
   Mail,
@@ -25,7 +29,7 @@ import {
   Wallet,
   XCircle,
 } from 'lucide-react-native';
-import { Colors, Radii, Spacing, Typography } from '../theme/colors';
+import { Colors, Fonts, Gradients, Radii, Spacing, TabularNums, Typography } from '../theme/colors';
 
 import { useGetOrderByIdQuery, useUpdateOrderStatusMutation, useDeleteOrderMutation } from '../services/orderApi';
 import { useGetExpensesQuery } from '../services/adminApi';
@@ -34,15 +38,19 @@ import { useAuth } from '../services/AuthContext';
 import { hasPermission, Permissions } from '../utils/rbac';
 import { useToast } from '../components/Toast';
 import { shareOrderPdf } from '../utils/pdfSharing';
+import { getStallItemNames } from '../utils/stall-boards-html';
+import { StallBoardsPreview } from '../components/orders/StallBoardsPreview';
 import {
   Avatar,
   Button,
   Card,
+  ConfirmSheet,
   EmptyState,
   IconButton,
   ScreenHeader,
   SkeletonCard,
   StatusBadge,
+  StatusStepper,
   formatINR,
   formatINRCompact,
   formatShortDate,
@@ -105,12 +113,42 @@ const normalizeStatus = (s?: string) => String(s || '').toLowerCase().trim().rep
 type MenuGroup = {
   key: string;
   title: string;
-  subtitle?: string;
-  meta?: string;
+  dateLabel?: string;
+  timeLabel?: string;
+  guestLabel?: string;
+  venueLabel?: string;
   amount?: number;
   kind: 'session' | 'stall' | 'other';
   items: any[];
   itemPrices?: Record<string, number>;
+};
+
+const NOISE_NOTES = [/^quick\s*added/i, /^added\s+via/i, /^imported/i, /^pasted/i];
+
+const isNoiseNote = (raw: string) => NOISE_NOTES.some((re) => re.test(raw.trim()));
+
+const isCategoryOrRuleText = (raw: string) => {
+  const s = raw.trim();
+  if (!s || s.length > 48) return false;
+  if (/\(\s*any\s+[^)]+\)/i.test(s)) return true;
+  const letters = s.replace(/[^A-Za-z]/g, '');
+  return letters.length >= 3 && letters === letters.toUpperCase();
+};
+
+const extractDishNote = (raw?: string | null): string | undefined => {
+  const s = String(raw || '').trim();
+  if (!s || isNoiseNote(s) || isCategoryOrRuleText(s)) return undefined;
+  return s;
+};
+
+const cleanDishName = (raw?: string | null) => {
+  const s = String(raw || 'Item').trim();
+  if (!s) return 'Item';
+  const letters = s.replace(/[^A-Za-z]/g, '');
+  if (letters.length >= 4 && letters === letters.toUpperCase()) {
+    return s.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+  }
+  return s;
 };
 
 /* ------------------------------------------------------------------ */
@@ -145,8 +183,15 @@ const OrderDetailScreen = ({ route, navigation }: any) => {
 
   const [statusSheetOpen, setStatusSheetOpen] = useState(false);
   const [shareSheetOpen, setShareSheetOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
+
+  const toggleGroup = useCallback((key: string) => {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setCollapsedGroups((prev) => ({ ...prev, [key]: !prev[key] }));
+  }, []);
 
   /* ---------------- Derived data ---------------- */
 
@@ -205,8 +250,7 @@ const OrderDetailScreen = ({ route, navigation }: any) => {
         });
         sessionItems.forEach((i) => used.add(i));
         const plates = num(s?.numberOfPlates) || num(s?.numberOfMembers);
-        const when = [formatLongDate(s?.date), s?.time].filter(Boolean).join(' · ');
-        const meta =
+        const guestLabel =
           s?.pricingMethod === 'plate-based' && plates > 0 && num(s?.platePrice) > 0
             ? `${plates} plates × ${formatINR(s.platePrice)}`
             : num(s?.numberOfMembers) > 0
@@ -216,8 +260,10 @@ const OrderDetailScreen = ({ route, navigation }: any) => {
           key: id,
           kind: 'session',
           title: sessionLabel(s?.menuType),
-          subtitle: when || undefined,
-          meta: [meta, s?.venue].filter(Boolean).join(' · ') || undefined,
+          dateLabel: formatLongDate(s?.date) || undefined,
+          timeLabel: s?.time ? String(s.time).trim() : undefined,
+          guestLabel,
+          venueLabel: s?.venue ? String(s.venue).trim() : undefined,
           amount: num(s?.amount),
           items: sessionItems,
           itemPrices: s?.itemPrices,
@@ -233,8 +279,9 @@ const OrderDetailScreen = ({ route, navigation }: any) => {
         key: st?.id || `stall-${idx}`,
         kind: 'stall',
         title: st?.category ? `${titleCase(String(st.category))} stall` : 'Stall',
-        subtitle: [formatLongDate(st?.date), st?.time].filter(Boolean).join(' · ') || undefined,
-        meta:
+        dateLabel: formatLongDate(st?.date) || undefined,
+        timeLabel: st?.time ? String(st.time).trim() : undefined,
+        guestLabel:
           st?.pricingMethod === 'plate-based' && plates > 0 && num(st?.platePrice) > 0
             ? `${plates} plates × ${formatINR(st.platePrice)}`
             : st?.description || undefined,
@@ -306,24 +353,36 @@ const OrderDetailScreen = ({ route, navigation }: any) => {
     [order, isQuotation]
   );
 
+  const [boardsPreviewOpen, setBoardsPreviewOpen] = useState(false);
+  const stallItemCount = useMemo(() => getStallItemNames(order).length, [order]);
+
   const handleDeletePress = useCallback(() => {
-    Alert.alert('Delete order', `Delete Order #${shortId(order.id)}? Its bill and payment record will be removed too. This can't be undone.`, [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            await deleteOrder(order.id).unwrap();
-            showToast('Order deleted successfully', 'success');
-            goBack();
-          } catch (err) {
-            showToast('Failed to delete order', 'error');
-          }
-        },
-      },
-    ]);
+    setDeleteOpen(true);
+  }, []);
+
+  const confirmDelete = useCallback(async () => {
+    try {
+      await deleteOrder(order.id).unwrap();
+      setDeleteOpen(false);
+      showToast('Order deleted successfully', 'success');
+      goBack();
+    } catch (err) {
+      setDeleteOpen(false);
+      showToast('Failed to delete order', 'error');
+    }
   }, [order, deleteOrder, goBack, showToast]);
+
+  const handleDuplicate = useCallback(() => {
+    const cloned = {
+      ...order,
+      id: undefined,
+      status: 'pending',
+      advancePaid: 0,
+      remainingAmount: order.totalAmount,
+      eventName: order.eventName ? `${order.eventName} (Copy)` : undefined,
+    };
+    navigation.navigate('NewOrder', { duplicateFrom: cloned });
+  }, [order, navigation]);
 
   const handleStatusChange = useCallback(
     async (newStatus: string) => {
@@ -417,6 +476,9 @@ const OrderDetailScreen = ({ route, navigation }: any) => {
               <IconButton icon={Share2} onPress={() => setShareSheetOpen(true)} accessibilityLabel="Share PDF" />
             ))}
             {canEditOrder && (
+              <IconButton icon={Copy} onPress={handleDuplicate} accessibilityLabel="Duplicate order" />
+            )}
+            {canEditOrder && (
               <IconButton icon={Trash2} color={Colors.error} onPress={handleDeletePress} accessibilityLabel="Delete order" />
             )}
           </View>
@@ -438,6 +500,10 @@ const OrderDetailScreen = ({ route, navigation }: any) => {
           </View>
           <Text style={styles.eventTitle}>{order.eventName || customerName}</Text>
           {!!order.eventType && <Text style={styles.eventSub}>{titleCase(String(order.eventType))}</Text>}
+
+          <View style={{ marginTop: 14, marginBottom: 4 }}>
+            <StatusStepper status={order.status} />
+          </View>
 
           <View style={styles.factList}>
             <Fact icon={CalendarDays} text={eventDate || 'Event date not set'} muted={!eventDate} extra={order.timeSlot} />
@@ -551,55 +617,192 @@ const OrderDetailScreen = ({ route, navigation }: any) => {
         )}
 
         {/* ---------- Menu ---------- */}
-        <Text style={styles.overline}>Menu</Text>
-        <Card style={styles.block}>
-          {menuGroups.length === 0 ? (
-            <Text style={styles.emptyLine}>No menu items on this order.</Text>
-          ) : (
-            menuGroups.map((g, gi) => (
-              <View key={g.key} style={[gi > 0 && styles.groupDivider]}>
-                <View style={styles.groupHead}>
-                  <View style={[styles.groupIcon, g.kind === 'stall' && { backgroundColor: Colors.accentLight }]}>
-                    {g.kind === 'stall' ? (
-                      <Store size={16} color={Colors.secondary} strokeWidth={2.2} />
-                    ) : (
-                      <UtensilsCrossed size={16} color={Colors.primary} strokeWidth={2.2} />
-                    )}
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.groupTitle}>{g.title}</Text>
-                    {!!g.subtitle && <Text style={styles.groupSub}>{g.subtitle}</Text>}
-                    {!!g.meta && <Text style={styles.groupSub}>{g.meta}</Text>}
-                  </View>
-                  {canSeeMoney && !!g.amount && g.amount > 0 && <Text style={styles.groupAmount}>{formatINR(g.amount)}</Text>}
-                </View>
-                {g.items.length === 0 ? (
-                  <Text style={styles.emptyLine}>No dishes selected</Text>
-                ) : (
-                  <View style={styles.itemList}>
-                    {g.items.map((item: any, idx: number) => {
-                      const qty = num(item.quantity);
-                      const itemPrice = num(g.itemPrices?.[item.menuItemId]) || num(item.price);
-                      return (
-                        <View key={item.id || `${g.key}-${idx}`} style={styles.itemRow}>
-                          <View style={styles.itemDot} />
-                          <View style={{ flex: 1 }}>
-                            <Text style={styles.itemName}>
-                              {item.menuItem?.name || item.name || 'Item'}
-                              {qty > 1 ? <Text style={styles.itemQty}>{`  ×${qty}`}</Text> : null}
-                            </Text>
-                            {!!item.customization && <Text style={styles.itemNote}>{item.customization}</Text>}
-                          </View>
-                          {canSeeMoney && itemPrice > 0 && <Text style={styles.itemPrice}>{formatINR(itemPrice * (qty || 1))}</Text>}
-                        </View>
-                      );
-                    })}
-                  </View>
-                )}
+        <View style={styles.overlineRow}>
+          <View style={styles.menuTitleWrap}>
+            <View style={styles.titleDiamond} />
+            <Text style={styles.menuSectionTitle}>Menu</Text>
+            {itemCount > 0 && (
+              <View style={styles.menuTotalPill}>
+                <Text style={styles.menuTotalPillText}>
+                  {itemCount} {itemCount === 1 ? 'dish' : 'dishes'}
+                  {menuGroups.length > 1 ? ` · ${menuGroups.length}` : ''}
+                </Text>
               </View>
-            ))
-          )}
-        </Card>
+            )}
+          </View>
+          <Pressable
+            onPress={() =>
+              stallItemCount > 0
+                ? setBoardsPreviewOpen(true)
+                : showToast('No menu items on this order yet.', 'error')
+            }
+            hitSlop={10}
+            style={({ pressed }) => [styles.menuBoardsBtn, pressed && { opacity: 0.85 }]}
+            accessibilityRole="button"
+            accessibilityLabel="View menu boards"
+          >
+            <Store size={13.5} color="#F6D992" strokeWidth={2.2} />
+            <Text style={styles.menuBoardsBtnText}>Menu boards</Text>
+          </Pressable>
+        </View>
+
+        {menuGroups.length === 0 ? (
+          <Card style={styles.block}>
+            <Text style={styles.emptyLine}>No menu items on this order.</Text>
+          </Card>
+        ) : (
+          <View style={styles.menuStack}>
+            {menuGroups.map((g) => {
+              const isCollapsed = !!collapsedGroups[g.key];
+              const isStall = g.kind === 'stall';
+              const headerGradient = isStall
+                ? (['#78350F', '#562208', '#3B1504'] as const)
+                : g.kind === 'other'
+                ? (['#53383C', '#3A2327', '#261518'] as const)
+                : Gradients.brand;
+              const metaItems = [
+                g.dateLabel ? { icon: CalendarDays, text: g.dateLabel } : null,
+                g.timeLabel ? { icon: Clock, text: g.timeLabel } : null,
+                g.guestLabel ? { icon: Users, text: g.guestLabel } : null,
+                g.venueLabel ? { icon: MapPin, text: g.venueLabel } : null,
+              ].filter(Boolean) as { icon: any; text: string }[];
+
+              return (
+                <View key={g.key} style={styles.sessionCard}>
+                  {/* Royal Crimson-Maroon Banner Header */}
+                  <Pressable
+                    onPress={() => toggleGroup(g.key)}
+                    style={({ pressed }) => [pressed && { opacity: 0.94 }]}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${isCollapsed ? 'Expand' : 'Collapse'} ${g.title}`}
+                  >
+                    <LinearGradient
+                      colors={headerGradient}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 1 }}
+                      style={styles.sessionHeader}
+                    >
+                      <View style={styles.sessionTopRow}>
+                        <View style={styles.sessionIconWell}>
+                          {isStall ? (
+                            <Store size={17} color="#F6D992" strokeWidth={2.1} />
+                          ) : (
+                            <UtensilsCrossed size={17} color="#F6D992" strokeWidth={2.1} />
+                          )}
+                        </View>
+
+                        <View style={styles.sessionTitleCol}>
+                          <View style={styles.sessionNameRow}>
+                            <Text style={styles.sessionTitle}>{g.title}</Text>
+                            <View style={styles.sessionCountChip}>
+                              <Text style={styles.sessionCountText}>
+                                {g.items.length} {g.items.length === 1 ? 'DISH' : 'DISHES'}
+                              </Text>
+                            </View>
+                          </View>
+
+                          {metaItems.length > 0 && (
+                            <View style={styles.metaChipRow}>
+                              {metaItems.map((chip, ci) => {
+                                const ChipIcon = chip.icon;
+                                return (
+                                  <View key={ci} style={styles.metaChip}>
+                                    <ChipIcon size={11.5} color="#ECCE8A" strokeWidth={2} />
+                                    <Text style={styles.metaChipText} numberOfLines={1}>
+                                      {chip.text}
+                                    </Text>
+                                  </View>
+                                );
+                              })}
+                            </View>
+                          )}
+                        </View>
+
+                        <View style={styles.sessionRightCol}>
+                          {canSeeMoney && !!g.amount && g.amount > 0 && (
+                            <Text style={styles.sessionAmount} numberOfLines={1}>
+                              {formatINR(g.amount)}
+                            </Text>
+                          )}
+                          <View style={styles.collapseIconWrap}>
+                            {isCollapsed ? (
+                              <ChevronDown size={15} color="#F6D992" strokeWidth={2.3} />
+                            ) : (
+                              <ChevronUp size={15} color="#F6D992" strokeWidth={2.3} />
+                            )}
+                          </View>
+                        </View>
+                      </View>
+                    </LinearGradient>
+                    {/* Burnished Gold Trim */}
+                    <LinearGradient
+                      colors={['#C48D24', '#F3DFB0', '#C48D24']}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 0 }}
+                      style={styles.goldRule}
+                    />
+                  </Pressable>
+
+                  {/* Royal Ivory Parchment Menu Body */}
+                  {!isCollapsed && (
+                    <View style={styles.sessionBody}>
+                      {g.items.length === 0 ? (
+                        <Text style={styles.emptyLine}>No dishes selected</Text>
+                      ) : (
+                        <>
+                          <View style={styles.dishGrid}>
+                            {g.items.map((item: any, idx: number) => {
+                              const qty = num(item.quantity) > 0 ? num(item.quantity) : 1;
+                              const unitPrice = num(g.itemPrices?.[item.menuItemId]) || num(item.price);
+                              const showPrice = canSeeMoney && unitPrice > 0;
+                              const teluguName = item.menuItem?.teluguName ? String(item.menuItem.teluguName).trim() : undefined;
+                              const note = extractDishNote(item.customization);
+                              const hasSub = !!teluguName || !!note;
+                              return (
+                                <View
+                                  key={item.id || `${g.key}-${idx}`}
+                                  style={[styles.dishTile, hasSub && styles.dishTileDetailed]}
+                                >
+                                  <View style={[styles.dishDiamond, hasSub && styles.dishDiamondDetailed]} />
+                                  <View style={styles.dishTextWrap}>
+                                    <View style={styles.dishNameRow}>
+                                      <Text style={styles.dishName} numberOfLines={2}>
+                                        {cleanDishName(item.menuItem?.name || item.name || 'Item')}
+                                      </Text>
+                                      {qty > 1 && (
+                                        <View style={styles.dishQtyPill}>
+                                          <Text style={styles.dishQtyText}>{`×${qty}`}</Text>
+                                        </View>
+                                      )}
+                                    </View>
+                                    {!!teluguName && <Text style={styles.dishSub}>{teluguName}</Text>}
+                                    {!!note && <Text style={styles.dishNote}>{note}</Text>}
+                                  </View>
+                                  {showPrice && (
+                                    <Text style={styles.dishPrice}>{formatINR(unitPrice * qty)}</Text>
+                                  )}
+                                </View>
+                              );
+                            })}
+                          </View>
+
+                          {/* Heritage Ornament Footer */}
+                          {g.items.length >= 6 && (
+                            <View style={styles.ornamentFooter}>
+                              <View style={styles.ornamentLine} />
+                              <View style={styles.ornamentDiamond} />
+                              <View style={styles.ornamentLine} />
+                            </View>
+                          )}
+                        </>
+                      )}
+                    </View>
+                  )}
+                </View>
+              );
+            })}
+          </View>
+        )}
 
         {/* ---------- Notes ---------- */}
         {notes.length > 0 && (
@@ -734,6 +937,17 @@ const OrderDetailScreen = ({ route, navigation }: any) => {
         />
       )}
 
+      <ConfirmSheet
+        visible={deleteOpen}
+        onClose={() => setDeleteOpen(false)}
+        onConfirm={confirmDelete}
+        loading={isDeleting}
+        title="Delete order"
+        message={`Delete Order #${shortId(order.id)}? Its bill and payment record will also be permanently removed.`}
+        confirmLabel="Delete order"
+        destructive
+      />
+
       {/* ---------- Status sheet ---------- */}
       <BottomSheet
         visible={statusSheetOpen}
@@ -777,13 +991,31 @@ const OrderDetailScreen = ({ route, navigation }: any) => {
           caption="Sessions and dishes, without prices"
           onPress={() => runShare('menu')}
         />
+        {stallItemCount > 0 && (
+          <SheetOption
+            icon={Store}
+            tint={Colors.secondary}
+            bg={Colors.accentLight}
+            title="Menu boards"
+            caption={`${stallItemCount} board${stallItemCount === 1 ? '' : 's'} · 16 × 6.5 cm, English names`}
+            onPress={() => {
+              setShareSheetOpen(false);
+              afterSheetClose(() => setBoardsPreviewOpen(true));
+            }}
+          />
+        )}
       </BottomSheet>
+      <StallBoardsPreview
+        visible={boardsPreviewOpen}
+        order={order}
+        onClose={() => setBoardsPreviewOpen(false)}
+      />
     </View>
   );
 };
 
 /* ------------------------------------------------------------------ */
-/* Sub-components                                                      */
+/* Sub-components                                                     */
 /* ------------------------------------------------------------------ */
 
 const Fact = ({ icon: Icon, text, extra, muted }: { icon: any; text: string; extra?: string; muted?: boolean }) => (
@@ -863,18 +1095,165 @@ const styles = StyleSheet.create({
   subHead: { fontSize: 13, fontWeight: '700', color: Colors.textSecondary },
 
   groupDivider: { marginTop: 14, paddingTop: 14, borderTopWidth: 1, borderTopColor: Colors.borderLight },
-  groupHead: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
-  groupIcon: { width: 34, height: 34, borderRadius: Radii.md, backgroundColor: Colors.primaryLight, alignItems: 'center', justifyContent: 'center' },
-  groupTitle: { ...Typography.h3, color: Colors.text },
-  groupSub: { fontSize: 12.5, color: Colors.textSecondary, marginTop: 2 },
-  groupAmount: { fontSize: 15, fontWeight: '800', color: Colors.text },
-  itemList: { marginTop: 10, marginLeft: 46, gap: 8 },
-  itemRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
-  itemDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: Colors.primarySoft, marginTop: 7 },
-  itemName: { fontSize: 14, fontWeight: '600', color: Colors.text, lineHeight: 20 },
-  itemQty: { fontSize: 13, fontWeight: '700', color: Colors.textSecondary },
-  itemNote: { fontSize: 12, color: Colors.textSecondary, marginTop: 1, fontStyle: 'italic' },
-  itemPrice: { fontSize: 13, fontWeight: '700', color: Colors.text },
+
+  menuTitleWrap: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  titleDiamond: {
+    width: 6,
+    height: 6,
+    backgroundColor: Colors.secondary,
+    transform: [{ rotate: '45deg' }],
+    marginLeft: 1,
+  },
+  menuSectionTitle: {
+    fontFamily: Fonts.bold,
+    fontSize: 11.5,
+    letterSpacing: 1.1,
+    color: Colors.primary,
+    textTransform: 'uppercase',
+  },
+  menuTotalPill: {
+    backgroundColor: Colors.accentLight,
+    borderWidth: 1,
+    borderColor: Colors.borderGold,
+    borderRadius: Radii.pill,
+    paddingHorizontal: 9,
+    paddingVertical: 2.5,
+  },
+  menuTotalPillText: { fontFamily: Fonts.semiBold, fontSize: 10.5, color: Colors.primaryDark, ...TabularNums },
+  menuBoardsBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    minHeight: 32,
+    paddingHorizontal: 12,
+    borderRadius: Radii.pill,
+    backgroundColor: Colors.primaryDark,
+    borderWidth: 1,
+    borderColor: Colors.secondary,
+  },
+  menuBoardsBtnText: { fontFamily: Fonts.bold, fontSize: 11.5, color: '#FFF7E4', letterSpacing: 0.2 },
+
+  menuStack: { gap: 14 },
+  sessionCard: {
+    backgroundColor: '#FFFCF5',
+    borderRadius: Radii.xl,
+    borderWidth: 1,
+    borderColor: '#DFC17D',
+    overflow: 'hidden',
+  },
+  sessionHeader: {
+    paddingHorizontal: 15,
+    paddingTop: 14,
+    paddingBottom: 13,
+  },
+  goldRule: { height: 2, width: '100%' },
+  sessionTopRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
+  sessionIconWell: {
+    width: 38,
+    height: 38,
+    borderRadius: Radii.md,
+    backgroundColor: 'rgba(223, 178, 77, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(243, 223, 176, 0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 1,
+  },
+  sessionTitleCol: { flex: 1, minWidth: 0 },
+  sessionNameRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
+  sessionTitle: { fontFamily: Fonts.bold, fontSize: 17, letterSpacing: -0.2, color: '#FFF9EC' },
+  sessionCountChip: {
+    backgroundColor: 'rgba(255, 249, 236, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(243, 223, 176, 0.35)',
+    borderRadius: Radii.pill,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  sessionCountText: { fontFamily: Fonts.bold, fontSize: 9.5, letterSpacing: 0.7, color: '#F6DFAB', ...TabularNums },
+  metaChipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 },
+  metaChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4.5,
+    backgroundColor: 'rgba(255, 249, 236, 0.09)',
+    borderRadius: Radii.sm,
+    paddingHorizontal: 7.5,
+    paddingVertical: 3,
+    maxWidth: '100%',
+  },
+  metaChipText: { fontFamily: Fonts.medium, fontSize: 11.5, color: '#F5E8CE', flexShrink: 1 },
+  sessionRightCol: { alignItems: 'flex-end', gap: 7, paddingLeft: 4 },
+  sessionAmount: { fontFamily: Fonts.bold, fontSize: 16.5, color: '#F6D992', ...TabularNums },
+  collapseIconWrap: {
+    width: 26,
+    height: 26,
+    borderRadius: Radii.pill,
+    backgroundColor: 'rgba(255, 249, 236, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(243, 223, 176, 0.38)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  sessionBody: { paddingHorizontal: 14, paddingTop: 15, paddingBottom: 15, backgroundColor: '#FFFCF5' },
+
+  // Symmetrical 2-column royal menu grid for dishes
+  dishGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  dishTile: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexGrow: 1,
+    flexBasis: '46%',
+    minWidth: 138,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: '#E9DEC8',
+    borderRadius: Radii.md,
+    paddingHorizontal: 11,
+    paddingVertical: 9.5,
+  },
+  dishTileDetailed: { alignItems: 'flex-start', paddingVertical: 10 },
+  dishDiamond: {
+    width: 5,
+    height: 5,
+    backgroundColor: Colors.secondary,
+    transform: [{ rotate: '45deg' }],
+    flexShrink: 0,
+  },
+  dishDiamondDetailed: { marginTop: 7 },
+  dishTextWrap: { flex: 1, minWidth: 0 },
+  dishNameRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
+  dishName: { fontFamily: Fonts.semiBold, fontSize: 13.5, color: Colors.text, lineHeight: 18, flexShrink: 1 },
+  dishQtyPill: {
+    backgroundColor: Colors.primaryLight,
+    borderWidth: 1,
+    borderColor: Colors.primarySoft,
+    borderRadius: Radii.xs,
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+  },
+  dishQtyText: { fontFamily: Fonts.bold, fontSize: 10.5, color: Colors.primary, ...TabularNums },
+  dishPrice: { fontFamily: Fonts.bold, fontSize: 12.5, color: Colors.primary, ...TabularNums },
+  dishSub: { fontFamily: Fonts.medium, fontSize: 11.5, color: Colors.textSecondary, marginTop: 2 },
+  dishNote: { fontFamily: Fonts.regular, fontSize: 11, color: Colors.textTertiary, marginTop: 2 },
+
+  ornamentFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    marginTop: 18,
+    paddingTop: 4,
+  },
+  ornamentLine: { flex: 1, maxWidth: 68, height: 1, backgroundColor: '#DFC17D' },
+  ornamentDiamond: {
+    width: 6,
+    height: 6,
+    backgroundColor: Colors.secondary,
+    transform: [{ rotate: '45deg' }],
+  },
 
   noteRow: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
   noteText: { fontSize: 14, color: Colors.text, marginTop: 4, lineHeight: 20 },

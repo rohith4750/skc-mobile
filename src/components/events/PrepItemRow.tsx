@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet, Pressable } from 'react-native';
-import { ChevronDown, ChevronUp } from 'lucide-react-native';
-import { Colors, Radii } from '../../theme/colors';
+import { ChevronDown, ChevronUp, Check } from 'lucide-react-native';
+import { Colors, Radii, TabularNums } from '../../theme/colors';
 import { PrepItem, PrepOrderLine, describePrepQuantity } from './eventUtils';
 
 type Props = {
@@ -12,10 +12,12 @@ type Props = {
   /** show which meal each order line belongs to (all-items view) */
   showMeal?: boolean;
   isLast?: boolean;
+  checked?: boolean;
+  onToggleCheck?: () => void;
 };
 
-/** A dish to cook: name, required plates/quantity, and an expandable per-order breakdown. */
-const PrepItemRow = ({ item, expanded, onToggle, onOpenOrder, showMeal, isLast }: Props) => {
+/** A dish to cook: name, required plates/quantity, optional ready toggle, and an expandable per-order breakdown. */
+const PrepItemRow = ({ item, expanded, onToggle, onOpenOrder, showMeal, isLast, checked, onToggleCheck }: Props) => {
   const quantity = describePrepQuantity(item);
   const noteCount = item.orders.filter((o) => o.customization).length;
 
@@ -28,16 +30,39 @@ const PrepItemRow = ({ item, expanded, onToggle, onOpenOrder, showMeal, isLast }
         accessibilityState={{ expanded }}
         accessibilityLabel={`${item.name}, ${quantity || `${item.totalQuantity}`}`}
       >
-        <View style={{ flex: 1 }}>
-          <Text style={styles.name} numberOfLines={2}>{item.name}</Text>
+        {onToggleCheck && (
+          <Pressable
+            onPress={onToggleCheck}
+            hitSlop={10}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: !!checked }}
+            accessibilityLabel={`Mark ${item.name} ready`}
+            style={[
+              {
+                width: 22,
+                height: 22,
+                borderRadius: 6,
+                borderWidth: 1.5,
+                borderColor: checked ? Colors.success : Colors.border,
+                backgroundColor: checked ? Colors.success : Colors.surface,
+                alignItems: 'center',
+                justifyContent: 'center',
+              },
+            ]}
+          >
+            {checked && <Check size={13} color={Colors.white} strokeWidth={3} />}
+          </Pressable>
+        )}
+        <View style={{ flex: 1, opacity: checked ? 0.55 : 1 }}>
+          <Text style={[styles.name, checked && { textDecorationLine: 'line-through' }]} numberOfLines={2}>{item.name}</Text>
           {!!item.nameTelugu && <Text style={styles.telugu} numberOfLines={1}>{item.nameTelugu}</Text>}
           <Text style={styles.meta} numberOfLines={1}>
             {item.orders.length} {item.orders.length === 1 ? 'order' : 'orders'}
             {noteCount > 0 ? ` · ${noteCount} ${noteCount === 1 ? 'note' : 'notes'}` : ''}
           </Text>
         </View>
-        <View style={styles.qtyCol}>
-          <Text style={styles.qty} numberOfLines={1}>
+        <View style={[styles.qtyCol, { opacity: checked ? 0.55 : 1 }]}>
+          <Text style={[styles.qty, TabularNums]} numberOfLines={1}>
             {item.totalPlates > 0 ? item.totalPlates.toLocaleString('en-IN') : item.totalQuantity.toLocaleString('en-IN')}
           </Text>
           <Text style={styles.qtyUnit} numberOfLines={1}>

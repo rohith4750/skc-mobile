@@ -1,7 +1,7 @@
 import React, { memo } from 'react';
 import { View, Text, StyleSheet, Switch, ActivityIndicator } from 'react-native';
 import { Pencil, Star, UtensilsCrossed } from 'lucide-react-native';
-import { Colors, Radii, Shadows, Spacing } from '../../theme/colors';
+import { Colors, Fonts, Radii, TabularNums } from '../../theme/colors';
 import { PressableScale } from '../ui';
 import type { MenuItem } from '../../services/menuApi';
 import { formatPrice, isNonVeg, typeLabel } from './menuUtils';
@@ -29,8 +29,8 @@ const MenuItemCard = ({ item, pending, onEdit, onToggle }: Props) => {
       accessibilityLabel={`Edit ${item.name}`}
     >
       <View style={styles.top}>
-        <View style={[styles.tile, { backgroundColor: active ? Colors.primaryLight : Colors.surfaceSubtle }]}>
-          <UtensilsCrossed size={18} color={active ? Colors.primary : Colors.textTertiary} strokeWidth={2.1} />
+        <View style={[styles.tile, { backgroundColor: Colors.surfaceSubtle, borderWidth: 1, borderColor: Colors.borderLight }]}>
+          <UtensilsCrossed size={16} color={active ? Colors.textSecondary : Colors.textTertiary} strokeWidth={1.85} />
           {nonVeg && (
             <View style={styles.nonVegMark} accessibilityLabel="Non-veg">
               <View style={styles.nonVegDot} />
@@ -134,17 +134,18 @@ export default memo(MenuItemCard);
 const styles = StyleSheet.create({
   card: {
     backgroundColor: Colors.surface,
-    borderRadius: Radii.xl,
-    padding: Spacing.lg,
-    marginBottom: Spacing.md,
-    ...Shadows.small,
+    borderRadius: Radii.lg,
+    padding: 12,
+    marginBottom: 8,
+    borderWidth: 1,
+    borderColor: Colors.border,
   },
-  cardInactive: { backgroundColor: Colors.surfaceRaised, borderWidth: 1, borderColor: Colors.border, borderStyle: 'dashed' },
-  top: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
+  cardInactive: { backgroundColor: '#FAFAFB', borderColor: Colors.borderLight, opacity: 0.78 },
+  top: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   tile: {
-    width: 44,
-    height: 44,
-    borderRadius: Radii.md,
+    width: 36,
+    height: 36,
+    borderRadius: Radii.sm,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -152,8 +153,8 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: -3,
     right: -3,
-    width: 14,
-    height: 14,
+    width: 12,
+    height: 12,
     borderRadius: 3,
     borderWidth: 1.5,
     borderColor: Colors.error,
@@ -161,48 +162,48 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  nonVegDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: Colors.error },
+  nonVegDot: { width: 5, height: 5, borderRadius: 2.5, backgroundColor: Colors.error },
   info: { flex: 1, minWidth: 0 },
-  name: { fontSize: 15.5, fontWeight: '700', color: Colors.text, letterSpacing: -0.2, lineHeight: 20 },
-  telugu: { fontSize: 13, color: Colors.textSecondary, marginTop: 2 },
+  name: { fontFamily: Fonts.semiBold, fontSize: 14, color: Colors.text, letterSpacing: -0.15, lineHeight: 19 },
+  telugu: { fontFamily: Fonts.regular, fontSize: 12, color: Colors.textSecondary, marginTop: 1 },
   priceCol: { alignItems: 'flex-end', maxWidth: 110 },
-  price: { fontSize: 16, fontWeight: '800', color: Colors.text, letterSpacing: -0.3 },
-  unit: { fontSize: 11.5, color: Colors.textTertiary, marginTop: 1 },
-  noPrice: { fontSize: 12, fontWeight: '600', color: Colors.textTertiary, marginTop: 2 },
+  price: { fontFamily: Fonts.bold, fontSize: 14.5, color: Colors.text, ...TabularNums },
+  unit: { fontFamily: Fonts.regular, fontSize: 10.5, color: Colors.textTertiary, marginTop: 1 },
+  noPrice: { fontFamily: Fonts.medium, fontSize: 11.5, color: Colors.textTertiary, marginTop: 1 },
 
   footer: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    marginTop: 12,
-    paddingTop: 10,
-    borderTopWidth: 1,
+    gap: 8,
+    marginTop: 8,
+    paddingTop: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: Colors.borderLight,
   },
-  tags: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  tags: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 5 },
   tag: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
     maxWidth: 130,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: Radii.pill,
+    paddingHorizontal: 7,
+    paddingVertical: 2.5,
+    borderRadius: Radii.xs,
     backgroundColor: Colors.surfaceSubtle,
   },
-  tagText: { fontSize: 11.5, fontWeight: '700', color: Colors.textSecondary },
-  actions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  switchWrap: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44 },
-  statusText: { fontSize: 12, fontWeight: '800' },
-  switchPlaceholder: { width: 50, height: 32, alignItems: 'center', justifyContent: 'center' },
+  tagText: { fontFamily: Fonts.medium, fontSize: 10.5, color: Colors.textSecondary },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  switchWrap: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  statusText: { fontFamily: Fonts.semiBold, fontSize: 11 },
+  switchPlaceholder: { width: 46, height: 28, alignItems: 'center', justifyContent: 'center' },
   editBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: Radii.md,
+    width: 32,
+    height: 32,
+    borderRadius: Radii.sm,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: Colors.surfaceSubtle,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: Colors.borderLight,
   },
 });

@@ -13,8 +13,10 @@ import {
   Pressable,
   BackHandler,
   ActivityIndicator,
+  Animated,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   Plus,
   Minus,
@@ -43,8 +45,9 @@ import { Colors, Radii, Shadows, Spacing } from '../theme/colors';
 import { useToast } from '../components/Toast';
 import { useGetCustomersQuery, useCreateCustomerMutation } from '../services/customerApi';
 import { useGetMenuQuery, useCreateMenuItemMutation } from '../services/menuApi';
-import { useCreateOrderMutation, useUpdateOrderMutation } from '../services/orderApi';
+import { useCreateOrderMutation, useUpdateOrderMutation, useGetOrdersQuery } from '../services/orderApi';
 import {
+  AppSheet,
   Avatar,
   Button,
   Chip,
@@ -287,14 +290,20 @@ const getItemSubCategory = (item: any): string => {
   return 'common';
 };
 
+const DRAFT_KEY = 'skc_new_order_draft_v1';
+
 const NewOrderScreen = ({ route, navigation }: any) => {
   const orderToEdit = route.params?.orderToEdit;
+  const duplicateFrom = route.params?.duplicateFrom;
+  const prefillSource = orderToEdit || duplicateFrom;
   const isEditing = !!orderToEdit;
   const { showToast } = useToast();
-  
+  const [draftBanner, setDraftBanner] = useState(false);
+
   // Queries & Mutations
   const { data: customers = [], isLoading: loadingCustomers } = useGetCustomersQuery();
   const { data: menuItems = [], isLoading: loadingMenu } = useGetMenuQuery();
+  const { data: existingOrders = [] } = useGetOrdersQuery();
   const [createCustomer, { isLoading: isSavingCustomer }] = useCreateCustomerMutation();
   const [createMenuItem, { isLoading: isCreatingMenuItem }] = useCreateMenuItemMutation();
   const [createOrder, { isLoading: isCreatingOrder }] = useCreateOrderMutation();
@@ -429,9 +438,10 @@ const NewOrderScreen = ({ route, navigation }: any) => {
 
   const generateId = () => Math.random().toString(36).substring(2, 9);
 
-  // Initialize or prefill when editing
+  // Initialize or prefill when editing or duplicating
   useEffect(() => {
-    if (isEditing && orderToEdit) {
+    if (prefillSource) {
+      const orderToEdit = prefillSource;
       setCustomerId(orderToEdit.customerId || orderToEdit.customer?.id || '');
       setEventName(orderToEdit.eventName || '');
       setOrderType(orderToEdit.orderType || 'EVENT');
@@ -439,7 +449,7 @@ const NewOrderScreen = ({ route, navigation }: any) => {
       setTransportCost(orderToEdit.transportCost ? String(orderToEdit.transportCost) : '');
       setServiceCost(orderToEdit.serviceCost ? String(orderToEdit.serviceCost) : '');
       setWaterBottlesCost(orderToEdit.waterBottlesCost ? String(orderToEdit.waterBottlesCost) : '');
-      const origAdv = Number(orderToEdit.advancePaid) || 0;
+      const origAdv = isEditing ? Number(orderToEdit.advancePaid) || 0 : 0;
       originalAdvanceRef.current = origAdv;
       const advStr = origAdv > 0 ? String(origAdv) : '';
       setAdvancePaid(advStr);
@@ -449,6 +459,7 @@ const NewOrderScreen = ({ route, navigation }: any) => {
         orderToEdit.remainingAmount !== undefined &&
         orderToEdit.remainingAmount !== '';
       const isFull =
+        isEditing &&
         origTotal > 0 &&
         ((hasExplicitRemaining && Number(orderToEdit.remainingAmount) === 0 && origAdv > 0) ||
           (origAdv > 0 && origAdv >= origTotal));
@@ -634,35 +645,109 @@ const NewOrderScreen = ({ route, navigation }: any) => {
         handleAddMealType();
       }
     }
-  }, [isEditing, orderToEdit]);
+  }, [isEditing, prefillSource]);
+
+  // Check for saved draft on fresh New Order open
+  useEffect(() => {
+    if (isEditing || duplicateFrom) return;
+    AsyncStorage.getItem(DRAFT_KEY)
+      .then((raw) => {
+        if (!raw) return;
+        const draft = JSON.parse(raw);
+        if (draft && (draft.customerId || draft.eventName || (draft.mealTypes && draft.mealTypes.length > 0))) {
+          setCustomerId(draft.customerId || '');
+          setEventName(draft.eventName || '');
+          if (draft.orderType) setOrderType(draft.orderType);
+          if (Array.isArray(draft.mealTypes) && draft.mealTypes.length > 0) setMealTypes(draft.mealTypes);
+          if (Array.isArray(draft.stalls)) setStalls(draft.stalls);
+          if (draft.discount) setDiscount(draft.discount);
+          if (draft.transportCost) setTransportCost(draft.transportCost);
+          if (draft.serviceCost) setServiceCost(draft.serviceCost);
+          if (draft.waterBottlesCost) setWaterBottlesCost(draft.waterBottlesCost);
+          if (draft.paymentNotes) setPaymentNotes(draft.paymentNotes);
+          setDraftBanner(true);
+        }
+      })
+      .catch(() => {});
+  }, [isEditing, duplicateFrom]);
+
+  // Autosave in-progress draft (debounced)
+  useEffect(() => {
+    if (isEditing || duplicateFrom) return;
+    const hasContent = Boolean(customerId || eventName.trim() || mealTypes.some((m) => m.selectedMenuItems.length > 0));
+    if (!hasContent) return;
+    const t = setTimeout(() => {
+      AsyncStorage.setItem(
+        DRAFT_KEY,
+        JSON.stringify({
+          customerId,
+          eventName,
+          orderType,
+          mealTypes,
+          stalls,
+          discount,
+          transportCost,
+          serviceCost,
+          waterBottlesCost,
+          paymentNotes,
+        })
+      ).catch(() => {});
+    }, 600);
+    return () => clearTimeout(t);
+  }, [isEditing, duplicateFrom, customerId, eventName, orderType, mealTypes, stalls, discount, transportCost, serviceCost, waterBottlesCost, paymentNotes]);
+
+  const discardDraft = async () => {
+    await AsyncStorage.removeItem(DRAFT_KEY).catch(() => {});
+    setDraftBanner(false);
+    resetForm();
+    showToast('Draft discarded', 'info');
+  };
+
+  const getDateConflicts = (dateStr: string) => {
+    if (!dateStr || !Array.isArray(existingOrders)) return { count: 0, plates: 0 };
+    const matches = existingOrders.filter((o: any) => {
+      if (isEditing && o.id === orderToEdit?.id) return false;
+      if (String(o.status || '').toLowerCase() === 'cancelled') return false;
+      const d = o.eventDate ? String(o.eventDate).split('T')[0] : '';
+      return d === dateStr;
+    });
+    const plates = matches.reduce((sum: number, o: any) => sum + Number(o.numberOfMembers || 0), 0);
+    return { count: matches.length, plates };
+  };
 
   // Keep unsaved new orders intact on tab switches; only initialize if empty.
   useEffect(() => {
     const unsubscribe = navigation.addListener('focus', () => {
       const currentOrderToEdit = route.params?.orderToEdit;
-      if (!currentOrderToEdit && mealTypes.length === 0) {
-        const freshMealId = Math.random().toString(36).substring(2, 9);
-        const freshMeal: FormMealType = {
-          id: freshMealId,
-          eventName: '',
-          venue: '',
-          menuType: '',
-          selectedMenuItems: [],
-          pricingMethod: 'manual',
-          numberOfPlates: '',
-          platePrice: '',
-          manualAmount: '',
-          date: toLocalDateStr(),
-          time: '',
-          services: [],
-          numberOfMembers: '',
-          itemCustomizations: {},
-          itemQuantities: {},
-          itemPrices: {},
-          description: ''
-        };
-        setMealTypes([freshMeal]);
-        setExpandedMealCards({ [freshMealId]: true });
+      const currentDuplicateFrom = route.params?.duplicateFrom;
+      if (!currentOrderToEdit && !currentDuplicateFrom && mealTypes.length === 0) {
+        AsyncStorage.getItem(DRAFT_KEY)
+          .then((raw) => {
+            if (raw) return;
+            const freshMealId = Math.random().toString(36).substring(2, 9);
+            const freshMeal: FormMealType = {
+              id: freshMealId,
+              eventName: '',
+              venue: '',
+              menuType: '',
+              selectedMenuItems: [],
+              pricingMethod: 'manual',
+              numberOfPlates: '',
+              platePrice: '',
+              manualAmount: '',
+              date: toLocalDateStr(),
+              time: '',
+              services: [],
+              numberOfMembers: '',
+              itemCustomizations: {},
+              itemQuantities: {},
+              itemPrices: {},
+              description: ''
+            };
+            setMealTypes([freshMeal]);
+            setExpandedMealCards({ [freshMealId]: true });
+          })
+          .catch(() => {});
       }
     });
     return unsubscribe;
@@ -1243,6 +1328,7 @@ const NewOrderScreen = ({ route, navigation }: any) => {
         showToast('Order updated successfully!', 'success');
       } else {
         await createOrder({ ...payload, status: 'pending' }).unwrap();
+        await AsyncStorage.removeItem(DRAFT_KEY).catch(() => {});
         showToast('Order created successfully!', 'success');
       }
 
@@ -1352,6 +1438,21 @@ const NewOrderScreen = ({ route, navigation }: any) => {
     return null;
   };
 
+  const stepOpacity = useRef(new Animated.Value(1)).current;
+  const stepSlide = useRef(new Animated.Value(0)).current;
+  const prevStepRef = useRef(step);
+
+  useEffect(() => {
+    const dir = step >= prevStepRef.current ? 1 : -1;
+    prevStepRef.current = step;
+    stepOpacity.setValue(0);
+    stepSlide.setValue(dir * 26);
+    Animated.parallel([
+      Animated.timing(stepOpacity, { toValue: 1, duration: 220, useNativeDriver: true }),
+      Animated.spring(stepSlide, { toValue: 0, speed: 20, bounciness: 2, useNativeDriver: true }),
+    ]).start();
+  }, [step, stepOpacity, stepSlide]);
+
   const goToStep = (target: number) => {
     if (target <= step) {
       setStep(target);
@@ -1366,7 +1467,7 @@ const NewOrderScreen = ({ route, navigation }: any) => {
       }
       setStep(target);
     }
-    scrollRef.current?.scrollTo({ y: 0, animated: false });
+    scrollRef.current?.scrollTo({ y: 0, animated: true });
   };
 
   const goNext = () => {
@@ -1606,6 +1707,19 @@ const NewOrderScreen = ({ route, navigation }: any) => {
             }}
           />
         )}
+
+        {(() => {
+          const conflict = getDateConflicts(mt.date);
+          if (conflict.count === 0) return null;
+          return (
+            <View style={{ backgroundColor: Colors.warningLight, borderColor: '#EDD9B8', borderWidth: 1, borderRadius: Radii.md, paddingHorizontal: 10, paddingVertical: 8, marginBottom: 10 }}>
+              <Text style={{ fontSize: 12, fontWeight: '600', color: Colors.warning }}>
+                {conflict.count} other {conflict.count === 1 ? 'event' : 'events'} already booked on {mt.date}
+                {conflict.plates > 0 ? ` · ${conflict.plates} guests` : ''}
+              </Text>
+            </View>
+          );
+        })()}
 
         <View style={styles.row2}>
           <Field
@@ -1943,10 +2057,20 @@ const NewOrderScreen = ({ route, navigation }: any) => {
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={styles.scrollContent}
         >
-          {step === 0 && renderCustomerStep()}
-          {step === 1 && renderMenuStep()}
-          {step === 2 && renderExtrasStep()}
-          {step === 3 && renderPaymentStep()}
+          {draftBanner && !isEditing && (
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: Colors.primaryLight, borderColor: Colors.primarySoft, borderWidth: 1, borderRadius: Radii.md, paddingHorizontal: 12, paddingVertical: 8, marginBottom: 12 }}>
+              <Text style={{ fontSize: 12.5, fontWeight: '600', color: Colors.primary }}>Resumed saved draft</Text>
+              <Pressable onPress={discardDraft} hitSlop={8}>
+                <Text style={{ fontSize: 12, fontWeight: '700', color: Colors.error }}>Discard</Text>
+              </Pressable>
+            </View>
+          )}
+          <Animated.View style={{ opacity: stepOpacity, transform: [{ translateX: stepSlide }] }}>
+            {step === 0 && renderCustomerStep()}
+            {step === 1 && renderMenuStep()}
+            {step === 2 && renderExtrasStep()}
+            {step === 3 && renderPaymentStep()}
+          </Animated.View>
         </ScrollView>
 
         {/* Sticky checkout bar */}
@@ -2212,28 +2336,18 @@ const BillRow = ({ label, value, positive }: { label: string; value: string; pos
   </View>
 );
 
-const Sheet = ({ visible, onClose, title, children }: any) => {
-  const insets = useSafeAreaInsets();
-  return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
-        <Pressable style={styles.backdrop} onPress={onClose} />
-        <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 16) }]}>
-          <View style={styles.sheetHandle} />
-          <View style={styles.inlineRowBetween}>
-            <Text style={styles.sheetTitle}>{title}</Text>
-            <Pressable onPress={onClose} hitSlop={10} style={styles.pickerClose} accessibilityLabel="Close">
-              <X size={18} color={Colors.text} />
-            </Pressable>
-          </View>
-          <ScrollView style={{ maxHeight: 520 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: 16 }}>
-            {children}
-          </ScrollView>
-        </View>
-      </KeyboardAvoidingView>
-    </Modal>
-  );
-};
+const Sheet = ({ visible, onClose, title, children }: any) => (
+  <AppSheet
+    visible={visible}
+    onClose={onClose}
+    title={title}
+    showClose
+    maxBodyHeight={520}
+    avoidKeyboard
+  >
+    <View style={{ paddingTop: 10 }}>{children}</View>
+  </AppSheet>
+);
 
 /* ================================================================== */
 /* Styles                                                             */

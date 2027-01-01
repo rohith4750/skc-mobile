@@ -10,6 +10,7 @@ import OrdersScreen from '../screens/OrdersScreen';
 import OrderDetailScreen from '../screens/OrderDetailScreen';
 import NewOrderScreen from '../screens/NewOrderScreen';
 import BillsScreen from '../screens/BillsScreen';
+import BillDetailScreen from '../screens/BillDetailScreen';
 import DeliveryScreen from '../screens/DeliveryScreen';
 import MoreScreen from '../screens/MoreScreen';
 
@@ -35,6 +36,12 @@ import UsersScreen from '../screens/UsersScreen';
 import UserFormScreen from '../screens/UserFormScreen';
 import AlertsScreen from '../screens/AlertsScreen';
 import HallExpensesScreen from '../screens/HallExpensesScreen';
+import PackagesScreen from '../screens/PackagesScreen';
+import VesselsScreen from '../screens/VesselsScreen';
+import FeedbackScreen from '../screens/FeedbackScreen';
+import IngredientCalcScreen from '../screens/IngredientCalcScreen';
+import PosterStudioScreen from '../screens/PosterStudioScreen';
+import AssistantScreen from '../screens/AssistantScreen';
 
 import { useAuth } from '../services/AuthContext';
 import { Colors } from '../theme/colors';
@@ -86,6 +93,7 @@ const BillsStack = () => {
   return (
     <Stack.Navigator screenOptions={stackOptions}>
       <Stack.Screen name="BillsHome" component={BillsScreen} />
+      <Stack.Screen name="BillDetail" component={BillDetailScreen} />
       {orderScreens}
     </Stack.Navigator>
   );
@@ -116,11 +124,21 @@ const MoreStack = () => {
         <>
           <Stack.Screen name="Stock" component={StockScreen} />
           <Stack.Screen name="MenuItemForm" component={MenuItemFormScreen} />
+          <Stack.Screen name="Packages" component={PackagesScreen} />
         </>
       )}
       {can(Permissions.MANAGE_INVENTORY) && <Stack.Screen name="Materials" component={MaterialsScreen} />}
       {can(Permissions.MANAGE_EXPENSES) && <Stack.Screen name="Expenses" component={ExpensesScreen} />}
       {can(Permissions.MANAGE_WORKFORCE) && <Stack.Screen name="Supervisors" component={SupervisorsScreen} />}
+      {can(Permissions.VIEW_ORDERS_TAB) && (
+        <>
+          <Stack.Screen name="Vessels" component={VesselsScreen} />
+          <Stack.Screen name="Feedback" component={FeedbackScreen} />
+          <Stack.Screen name="IngredientCalc" component={IngredientCalcScreen} />
+          <Stack.Screen name="PosterStudio" component={PosterStudioScreen} />
+          <Stack.Screen name="Assistant" component={AssistantScreen} />
+        </>
+      )}
 
       {/* Feature areas: only registered for roles that may use them */}
       {can(Permissions.VIEW_EVENT_CALENDAR) && <Stack.Screen name="EventCalendar" component={EventCalendarScreen} />}
@@ -178,7 +196,7 @@ const MainTabs = () => {
   // Supervisor: only order details and customer details. No Home dashboard (it is built around money).
   if (hasPermission(user?.role, [UserRole.SUPERVISOR])) {
     return (
-      <Tab.Navigator tabBar={(props) => <TabBar {...props} />} screenOptions={{ headerShown: false }} initialRouteName="Orders">
+      <Tab.Navigator tabBar={(props) => <TabBar {...props} />} screenOptions={{ headerShown: false, animation: 'fade' }} initialRouteName="Orders">
         <Tab.Screen name="Orders" component={OrdersStack} listeners={resetToFirst('Orders', 'OrdersHome')} />
         <Tab.Screen name="CustomersTab" component={CustomersTabStack} listeners={resetToFirst('CustomersTab', 'CustomersHome')} />
         <Tab.Screen name="MoreStack" component={MoreStack} options={{ tabBarLabel: 'More' }} listeners={resetToFirst('MoreStack', 'MoreGrid')} />
@@ -187,7 +205,7 @@ const MainTabs = () => {
   }
 
   return (
-    <Tab.Navigator tabBar={(props) => <TabBar {...props} />} screenOptions={{ headerShown: false }}>
+    <Tab.Navigator tabBar={(props) => <TabBar {...props} />} screenOptions={{ headerShown: false, animation: 'fade' }}>
       <Tab.Screen name="Home" component={HomeScreen} />
       {canViewOrders && <Tab.Screen name="Orders" component={OrdersStack} listeners={resetToFirst('Orders', 'OrdersHome')} />}
       {canViewBills && <Tab.Screen name="Bills" component={BillsStack} listeners={resetToFirst('Bills', 'BillsHome')} />}
@@ -208,7 +226,7 @@ const AppNavigator = () => {
   if (isLoading) {
     return (
       <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: Colors.white, gap: 24 }}>
-        <Image source={require('../assets/icon.png')} style={{ width: 96, height: 96, borderRadius: 24 }} />
+        <Image source={require('../assets/skc-logo.png')} style={{ width: 112, height: 112, resizeMode: 'contain' }} />
         <ActivityIndicator size="small" color={Colors.primary} />
       </View>
     );

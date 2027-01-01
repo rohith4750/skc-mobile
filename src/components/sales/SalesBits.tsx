@@ -1,6 +1,6 @@
 import React from 'react';
 import { StyleSheet, Text, View, StyleProp, ViewStyle } from 'react-native';
-import { Colors, Radii, Shadows, Spacing, Typography } from '../../theme/colors';
+import { Colors, Fonts, Radii, Spacing, Typography, TabularNums } from '../../theme/colors';
 import { PressableScale } from '../ui';
 
 /** Small coloured pill — same visual language as StatusBadge, for non-order statuses. */
@@ -147,44 +147,49 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: Radii.pill,
+    paddingHorizontal: 7,
+    paddingVertical: 2.5,
+    borderRadius: Radii.xs,
     alignSelf: 'flex-start',
     maxWidth: 180,
   },
-  pillDot: { width: 6, height: 6, borderRadius: 3 },
-  pillText: { fontSize: 11, fontWeight: '700' },
+  pillDot: { width: 5, height: 5, borderRadius: 2.5 },
+  pillText: { fontFamily: Fonts.semiBold, fontSize: 10.5 },
 
   quick: {
-    width: 44,
-    height: 44,
-    borderRadius: Radii.md,
+    width: 34,
+    height: 34,
+    borderRadius: Radii.sm,
+    borderWidth: 1,
+    borderColor: Colors.borderLight,
     alignItems: 'center',
     justifyContent: 'center',
   },
 
   contactTile: {
     flex: 1,
-    minHeight: 64,
-    borderRadius: Radii.lg,
+    minHeight: 56,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    borderColor: Colors.borderLight,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5,
+    gap: 4,
     paddingHorizontal: 6,
   },
-  contactLabel: { fontSize: 12.5, fontWeight: '700' },
+  contactLabel: { fontFamily: Fonts.semiBold, fontSize: 12 },
 
   stat: {
     flex: 1,
     backgroundColor: Colors.surface,
     borderRadius: Radii.lg,
-    paddingVertical: Spacing.md,
+    paddingVertical: Spacing.sm + 2,
     paddingHorizontal: Spacing.md,
-    ...Shadows.small,
+    borderWidth: 1,
+    borderColor: Colors.border,
   },
-  statValue: { ...Typography.h2, fontWeight: '800' },
-  statLabel: { ...Typography.caption, color: Colors.textSecondary, marginTop: 2 },
+  statValue: { fontFamily: Fonts.bold, fontSize: 18, letterSpacing: -0.3, ...TabularNums },
+  statLabel: { ...Typography.caption, fontSize: 11, color: Colors.textSecondary, marginTop: 1 },
 
   infoRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, minHeight: 44 },
   infoRowBorder: { borderBottomWidth: 1, borderBottomColor: Colors.borderLight },

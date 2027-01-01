@@ -130,7 +130,7 @@ const EnquiryDetailScreen = ({ route, navigation }: any) => {
               label="Email"
               color={Colors.info}
               bg={Colors.infoLight}
-              onPress={() => openEmail(enquiry.email, `Re: ${enquiry.subject || 'Your enquiry'} — SKC Caterers`)}
+              onPress={() => openEmail(enquiry.email, `Re: ${enquiry.subject || 'Your enquiry'} — Srivatsasa & Koundinya Caterers`)}
               disabled={!enquiry.email}
             />
           </View>

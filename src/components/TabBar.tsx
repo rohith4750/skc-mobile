@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, Pressable, Animated } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getFocusedRouteNameFromRoute } from '@react-navigation/native';
 import { Home, ClipboardList, Receipt, Truck, LayoutGrid, Users } from 'lucide-react-native';
-import { Colors, Shadows } from '../theme/colors';
+import { Colors, Fonts, Shadows } from '../theme/colors';
 
 const ICONS: Record<string, any> = {
   Home,
@@ -44,7 +44,8 @@ const TabItem = ({ routeName, focused, onPress, onLongPress }: any) => {
     >
       <View style={styles.iconWrap}>
         <Animated.View style={[styles.pill, { opacity: progress, transform: [{ scaleX: pillScale }] }]} />
-        <Icon size={22} color={focused ? Colors.primary : Colors.textTertiary} strokeWidth={focused ? 2.4 : 1.9} />
+        <Icon size={21} color={focused ? Colors.primary : Colors.textTertiary} strokeWidth={focused ? 2.25 : 1.85} />
+        <Animated.View style={[styles.activeGoldDot, { opacity: progress }]} />
       </View>
       <Text style={[styles.label, focused && styles.labelActive]}>{LABELS[routeName] || routeName}</Text>
     </Pressable>
@@ -58,34 +59,60 @@ const HIDDEN_ON = ['NewOrder', 'CustomerForm', 'MenuItemForm', 'UserForm', 'Orde
 const TabBar = ({ state, navigation }: any) => {
   const insets = useSafeAreaInsets();
   const nested = getFocusedRouteNameFromRoute(state.routes[state.index]);
-  if (nested && HIDDEN_ON.includes(nested)) return null;
+  const hidden = Boolean(nested && HIDDEN_ON.includes(nested));
+  const barHeight = 62 + Math.max(insets.bottom, 10);
+  const visibility = useRef(new Animated.Value(hidden ? 0 : 1)).current;
+
+  useEffect(() => {
+    Animated.timing(visibility, {
+      toValue: hidden ? 0 : 1,
+      duration: hidden ? 160 : 210,
+      useNativeDriver: false,
+    }).start();
+  }, [hidden, visibility]);
+
+  const height = visibility.interpolate({ inputRange: [0, 1], outputRange: [0, barHeight] });
+  const translateY = visibility.interpolate({ inputRange: [0, 1], outputRange: [24, 0] });
 
   return (
-    <View style={[styles.bar, { paddingBottom: Math.max(insets.bottom, 10) }]}>
-      {state.routes.map((route: any, index: number) => {
-        const focused = state.index === index;
-        const onPress = () => {
-          const event = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
-          if (!focused && !event.defaultPrevented) navigation.navigate(route.name);
-        };
-        const onLongPress = () => navigation.emit({ type: 'tabLongPress', target: route.key });
-        return <TabItem key={route.key} routeName={route.name} focused={focused} onPress={onPress} onLongPress={onLongPress} />;
-      })}
-    </View>
+    <Animated.View
+      pointerEvents={hidden ? 'none' : 'auto'}
+      style={[
+        styles.barClip,
+        {
+          height,
+          opacity: visibility,
+          transform: [{ translateY }],
+        },
+      ]}
+    >
+      <View style={[styles.bar, { paddingBottom: Math.max(insets.bottom, 10) }]}>
+        {state.routes.map((route: any, index: number) => {
+          const focused = state.index === index;
+          const onPress = () => {
+            const event = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
+            if (!focused && !event.defaultPrevented) navigation.navigate(route.name);
+          };
+          const onLongPress = () => navigation.emit({ type: 'tabLongPress', target: route.key });
+          return <TabItem key={route.key} routeName={route.name} focused={focused} onPress={onPress} onLongPress={onLongPress} />;
+        })}
+      </View>
+    </Animated.View>
   );
 };
 
 const styles = StyleSheet.create({
+  barClip: {
+    overflow: 'hidden',
+    backgroundColor: Colors.background,
+  },
   bar: {
     flexDirection: 'row',
-    backgroundColor: Colors.surface,
+    backgroundColor: '#FFFDF9',
     paddingTop: 8,
     paddingHorizontal: 8,
-    borderTopLeftRadius: 22,
-    borderTopRightRadius: 22,
-    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopWidth: 1,
     borderColor: Colors.border,
-    ...Shadows.large,
   },
   item: {
     flex: 1,
@@ -94,24 +121,38 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   iconWrap: {
-    width: 56,
-    height: 32,
+    width: 54,
+    height: 30,
     alignItems: 'center',
     justifyContent: 'center',
   },
   pill: {
-    position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
-    borderRadius: 16,
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderRadius: 10,
     backgroundColor: Colors.primaryLight,
+    borderWidth: 1,
+    borderColor: Colors.primarySoft,
+  },
+  activeGoldDot: {
+    position: 'absolute',
+    bottom: -1,
+    width: 16,
+    height: 2,
+    borderRadius: 1,
+    backgroundColor: Colors.secondary,
   },
   label: {
+    fontFamily: Fonts.medium,
     fontSize: 11,
-    fontWeight: '600',
     color: Colors.textTertiary,
   },
   labelActive: {
+    fontFamily: Fonts.bold,
     color: Colors.primary,
-    fontWeight: '800',
   },
 });
 

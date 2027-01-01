@@ -1,7 +1,7 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { FlatList, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { AlertTriangle, Clock, Globe, Inbox, MessageCircle, Phone, Sparkles } from 'lucide-react-native';
-import { Colors, Radii, Shadows, Spacing, Typography } from '../theme/colors';
+import { Colors, Fonts, Radii, Spacing, Typography, TabularNums } from '../theme/colors';
 import { Avatar, Chip, EmptyState, PressableScale, ScreenHeader, SearchBar, SkeletonCard } from '../components/ui';
 import { useListEnquiriesQuery, Enquiry } from '../services/salesApi';
 import { Pill, QuickAction } from '../components/sales/SalesBits';
@@ -261,33 +261,34 @@ const EnquiriesScreen = ({ navigation }: any) => {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
   chipScroll: { marginHorizontal: -Spacing.screen },
-  chipRow: { gap: 8, paddingHorizontal: Spacing.screen, paddingTop: 12 },
-  list: { padding: Spacing.screen, paddingBottom: 40, flexGrow: 1 },
+  chipRow: { gap: 6, paddingHorizontal: Spacing.screen, paddingTop: 10 },
+  list: { paddingHorizontal: Spacing.screen, paddingTop: 10, paddingBottom: 40, flexGrow: 1 },
 
   card: {
     backgroundColor: Colors.surface,
-    borderRadius: Radii.xl,
-    padding: Spacing.lg,
-    marginBottom: 12,
-    ...Shadows.small,
+    borderRadius: Radii.lg,
+    padding: 12,
+    marginBottom: 8,
+    borderWidth: 1,
+    borderColor: Colors.border,
   },
-  cardTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  name: { ...Typography.h3, color: Colors.text },
-  phone: { ...Typography.caption, color: Colors.textSecondary, marginTop: 2 },
+  cardTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  name: { ...Typography.bodyBold, fontSize: 14.5, color: Colors.text },
+  phone: { ...Typography.caption, fontSize: 12, color: Colors.textSecondary, marginTop: 1, ...TabularNums },
   timeWrap: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', paddingTop: 2 },
-  timeText: { fontSize: 11.5, fontWeight: '700', color: Colors.textTertiary },
+  timeText: { fontFamily: Fonts.medium, fontSize: 11, color: Colors.textTertiary },
 
   body: {
-    marginTop: 12,
-    paddingTop: 12,
-    borderTopWidth: 1,
+    marginTop: 8,
+    paddingTop: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: Colors.borderLight,
-    gap: 4,
+    gap: 3,
   },
-  subject: { ...Typography.bodyBold, color: Colors.text },
-  message: { fontSize: 13, lineHeight: 18, color: Colors.textSecondary },
+  subject: { ...Typography.bodyBold, fontSize: 13.5, color: Colors.text },
+  message: { fontFamily: Fonts.regular, fontSize: 12.5, lineHeight: 17, color: Colors.textSecondary },
 
-  footer: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 12 },
+  footer: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8 },
   pills: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
 });
 

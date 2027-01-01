@@ -264,7 +264,7 @@ export function buildOrderPdfHtml(
       <div class="${hideBillDetails ? '' : 'pdf-page-break-before'}" style="margin-top: 25px;">
         <!-- Running Header for Menu Details Page -->
         <div style="display: flex; align-items: center; justify-content: space-between; border-bottom: 2px solid ${themeColor}; padding-bottom: 6px; margin-bottom: 20px;">
-          <span style="font-size: 11px; font-weight: 800; color: #000; text-transform: uppercase; letter-spacing: 0.5px;">SRIVATSASA & KOWNDINYA CATERERS</span>
+          <span style="font-size: 11px; font-weight: 800; color: #000; text-transform: uppercase; letter-spacing: 0.5px;">SRIVATSASA & KOUNDINYA CATERERS</span>
           <span style="font-size: 11px; font-weight: 800; color: ${themeColor}; text-transform: uppercase; letter-spacing: 0.5px;">MENU DETAILS</span>
         </div>
         <div style="display: flex; flex-direction: column; gap: 15px;">
@@ -392,7 +392,7 @@ export function buildOrderPdfHtml(
                         <img src="${baseUrl}/images/logo.jpg" alt="SKC Logo" style="width: 75px; height: 75px; object-fit: contain; border-radius: 50%;" />
                     </div>
                     <div style="flex: 1; text-align: center; margin-right: 75px;">
-                        <h1 style="font-size: 24px; font-weight: 800; margin: 0; letter-spacing: 0.5px; text-transform: uppercase; color: #000;">SRIVATSASA & KOWNDINYA CATERERS</h1>
+                        <h1 style="font-size: 24px; font-weight: 800; margin: 0; letter-spacing: 0.5px; text-transform: uppercase; color: #000;">SRIVATSASA & KOUNDINYA CATERERS</h1>
                         <div style="font-size: 13px; font-style: italic; font-weight: 600; color: #000; margin-top: 2px;">(Pure Vegetarian)</div>
                     </div>
                </div>
@@ -540,7 +540,7 @@ export function buildOrderPdfHtml(
                   <div style="margin-bottom: 2px;">70% Advance Amount should be paid at the time of booking.</div>
                   <div style="margin-bottom: 2px;">The Remaining 30% will be paid after the function based on the party menu.</div>
                   <div style="margin-bottom: 2px;">Advance amount will not be refunded. (4) Childrens will be charged as same as adults.</div>
-                  <div>Preparation of Seasonal/Revelantables veg food is sololy handled by Srivatsaa & Kowndinya Caterers only.</div>
+                  <div>Preparation of Seasonal/Revelantables veg food is sololy handled by Srivatsasa & Koundinya Caterers only.</div>
               </div>
           </div>
           ` : ""}

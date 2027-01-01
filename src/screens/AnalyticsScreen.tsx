@@ -28,6 +28,7 @@ import {
   ScreenHeader,
   Skeleton,
   SkeletonCard,
+  TwoColGrid,
   formatINR,
   formatINRCompact,
 } from '../components/ui';
@@ -156,7 +157,7 @@ const AnalyticsScreen = ({ navigation }: any) => {
         {header}
         <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
           <Skeleton height={176} radius={Radii.xl} style={{ marginBottom: 12 }} />
-          <View style={styles.tileGrid}>
+          <TwoColGrid gap={10}>
             {[0, 1, 2, 3, 4, 5].map((i) => (
               <View key={i} style={[styles.tile, { gap: 10 }]}>
                 <Skeleton width={34} height={34} radius={10} />
@@ -164,7 +165,7 @@ const AnalyticsScreen = ({ navigation }: any) => {
                 <Skeleton width="50%" height={11} />
               </View>
             ))}
-          </View>
+          </TwoColGrid>
           <View style={{ height: 14 }} />
           <SkeletonCard />
           <SkeletonCard />
@@ -224,7 +225,7 @@ const AnalyticsScreen = ({ navigation }: any) => {
           <>
             <ProfitHero s={s} prev={prev} prevLabel={prevLabel} />
 
-            <View style={styles.tileGrid}>
+            <TwoColGrid gap={10}>
               <KpiTile icon={IndianRupee} tint={Colors.info} bg={Colors.infoLight} label="Revenue (billed)"
                 value={s.billed} delta={prev ? pctChange(s.billed, prev.billed) : null} prevLabel={prevLabel} />
               <KpiTile icon={HandCoins} tint={Colors.success} bg={Colors.successLight} label="Collected"
@@ -237,7 +238,7 @@ const AnalyticsScreen = ({ navigation }: any) => {
                 value={s.events} count delta={prev ? pctChange(s.events, prev.events) : null} prevLabel={prevLabel} />
               <KpiTile icon={ClipboardList} tint={Colors.purple} bg={Colors.purpleLight} label="Avg order value"
                 value={s.avgOrderValue} delta={prev ? pctChange(s.avgOrderValue, prev.avgOrderValue) : null} prevLabel={prevLabel} />
-            </View>
+            </TwoColGrid>
 
             <Card onPress={openFinancials} style={styles.linkCard}>
               <View style={styles.linkRow}>
@@ -519,10 +520,8 @@ const styles = StyleSheet.create({
   heroCaption: { marginTop: 6, fontSize: 12, fontWeight: '600', color: 'rgba(255,255,255,0.85)' },
   heroFoot: { marginTop: 8, fontSize: 11.5, fontWeight: '500', color: 'rgba(255,255,255,0.7)' },
 
-  tileGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   tile: {
-    flexGrow: 1,
-    flexBasis: '45%',
+    flex: 1,
     backgroundColor: Colors.surface,
     borderRadius: Radii.xl,
     padding: 14,
