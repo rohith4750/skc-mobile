@@ -33,6 +33,7 @@ import {
   Box,
   Sparkles,
   Palette,
+  ShoppingCart,
 } from 'lucide-react-native';
 import { Colors, Fonts, Radii, Shadows, Spacing } from '../theme/colors';
 import { useAuth } from '../services/AuthContext';
@@ -87,6 +88,7 @@ const MoreScreen = ({ navigation }: any) => {
         { id: 'NewOrder', label: 'New order', subtitle: 'Create a catering booking', icon: Plus, primary: true, onPress: go('NewOrder'), permission: Permissions.CREATE_ORDER },
         { id: 'EventCalendar', label: 'Event calendar', subtitle: 'Month schedule & daily load', icon: CalendarDays, onPress: go('EventCalendar'), permission: Permissions.VIEW_EVENT_CALENDAR },
         { id: 'KitchenPrep', label: 'Kitchen prep', subtitle: 'Daily cooking sheet & checklist', icon: ChefHat, onPress: go('KitchenPrep'), permission: Permissions.VIEW_KITCHEN_PREP },
+        { id: 'ShoppingList', label: 'Shopping list', subtitle: 'What to buy for coming events', icon: ShoppingCart, onPress: go('ShoppingList'), permission: Permissions.VIEW_FINANCIALS },
         { id: 'Quotations', label: 'Quotations', subtitle: 'Review & convert estimates', icon: FileText, onPress: go('Quotations'), permission: Permissions.MANAGE_QUOTATIONS },
         { id: 'Enquiries', label: 'Enquiries', subtitle: 'Incoming customer leads', icon: Inbox, onPress: go('Enquiries'), permission: Permissions.MANAGE_ENQUIRIES },
         { id: 'Delivery', label: 'Delivery & dispatch', subtitle: 'Venues, drivers & tracking', icon: Truck, onPress: () => navigation.navigate('Delivery'), permission: Permissions.VIEW_DELIVERY_TAB },

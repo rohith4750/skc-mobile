@@ -10,8 +10,8 @@ import { STOCK_CATEGORIES, UNIT_PRESETS } from './inventoryUtils';
 
 type Props = { visible: boolean; onClose: () => void };
 
-const EMPTY = { name: '', category: 'store', unit: 'kg', currentStock: '', minStock: '' };
-type Errors = Partial<Record<'name' | 'unit' | 'currentStock' | 'minStock', string>>;
+const EMPTY = { name: '', category: 'store', unit: 'kg', currentStock: '', minStock: '', price: '' };
+type Errors = Partial<Record<'name' | 'unit' | 'currentStock' | 'minStock' | 'price', string>>;
 
 const numOrEmpty = (t: string) => t.replace(/[^0-9.]/g, '');
 
@@ -42,6 +42,8 @@ const AddMaterialSheet = ({ visible, onClose }: Props) => {
     if (!isFinite(opening) || opening < 0) next.currentStock = 'Enter a valid quantity';
     const min = form.minStock.trim() ? Number(form.minStock) : null;
     if (min !== null && (!isFinite(min) || min < 0)) next.minStock = 'Enter a valid quantity';
+    const price = form.price.trim() ? Number(form.price) : null;
+    if (price !== null && (!isFinite(price) || price <= 0)) next.price = 'Enter a valid price';
     setErrors(next);
     if (Object.keys(next).length) return;
 
@@ -52,6 +54,7 @@ const AddMaterialSheet = ({ visible, onClose }: Props) => {
         unit: form.unit.trim(),
         currentStock: opening,
         ...(min !== null ? { minStock: min } : {}),
+        ...(price !== null ? { price } : {}),
       }).unwrap();
       showToast(`${form.name.trim()} added to inventory`, 'success');
       onClose();
@@ -123,6 +126,16 @@ const AddMaterialSheet = ({ visible, onClose }: Props) => {
           error={errors.minStock}
         />
       </View>
+      <Field
+        label={`Price per ${form.unit.trim() || 'unit'}`}
+        prefix="₹"
+        value={form.price}
+        onChangeText={(t) => set('price', numOrEmpty(t))}
+        placeholder="Optional"
+        hint="Used for dish costs and shopping lists"
+        keyboardType="decimal-pad"
+        error={errors.price}
+      />
     </BottomSheet>
   );
 };

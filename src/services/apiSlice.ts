@@ -31,7 +31,7 @@ export const apiSlice = createApi({
   tagTypes: [
     'Order', 'Customer', 'Product', 'Stock', 'Material', 'Supervisor', 'Expense', 'Workforce',
     // feature areas
-    'Analytics', 'Event', 'KitchenPrep', 'Enquiry', 'Quotation', 'WorkforcePayment', 'User', 'Alert',
+    'Analytics', 'Event', 'KitchenPrep', 'Enquiry', 'Quotation', 'WorkforcePayment', 'User', 'Alert', 'Recipe',
   ],
   endpoints: () => ({}),
 });

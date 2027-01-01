@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { StyleSheet, View, Text, ScrollView, KeyboardAvoidingView, Platform, Alert } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Check, Eye, Languages, Layers, NotebookText, Tag, Trash2, UtensilsCrossed, IndianRupee, Scale } from 'lucide-react-native';
@@ -12,6 +12,8 @@ import {
 } from '../services/menuApi';
 import { Button, Chip, PressableScale, ScreenHeader } from '../components/ui';
 import { Field, FormSection, ToggleRow, fieldStyles } from '../components/menu/FormField';
+import RecipeSection from '../components/recipe/RecipeSection';
+import { useRecipeEditor } from '../components/recipe/useRecipeEditor';
 import { DEFAULT_MENU_TYPES, collectTypes, formatPrice, typeKey, typeLabel } from '../components/menu/menuUtils';
 
 const UNIT_PRESETS = ['PLATE', 'KG', 'PIECE', 'LITRE', 'BOX'];
@@ -73,7 +75,11 @@ const MenuItemFormScreen = ({ route, navigation }: any) => {
   const [updateMenuItem, { isLoading: isUpdating }] = useUpdateMenuItemMutation();
   const [deleteMenuItem, { isLoading: isDeleting }] = useDeleteMenuItemMutation();
 
-  const loading = isCreating || isUpdating || isDeleting;
+  const recipe = useRecipeEditor(editItem?.id);
+  // Set once a new dish is created, so retrying a failed recipe save doesn't create the dish twice
+  const savedId = useRef<string | undefined>(editItem?.id);
+
+  const loading = isCreating || isUpdating || isDeleting || recipe.isSaving;
 
   const toggleType = (value: string) => {
     const key = typeKey(value);
@@ -100,6 +106,10 @@ const MenuItemFormScreen = ({ route, navigation }: any) => {
       showToast(Object.values(nextErrors)[0] as string, 'error');
       return;
     }
+    if (recipe.invalidLine) {
+      showToast(`Enter the quantity of ${recipe.invalidLine.name} in the recipe`, 'error');
+      return;
+    }
 
     try {
       const trimmedPrice = data.price.trim();
@@ -116,11 +126,22 @@ const MenuItemFormScreen = ({ route, navigation }: any) => {
         isActive: data.isActive,
       };
 
+      if (savedId.current) {
+        await updateMenuItem({ id: savedId.current, ...payload }).unwrap();
+      } else {
+        const created = await createMenuItem(payload).unwrap();
+        savedId.current = created.id;
+      }
+      try {
+        await recipe.save(savedId.current!);
+      } catch (error: any) {
+        showToast(`Dish saved, but not its recipe. ${error?.data?.error || 'Please save again.'}`, 'error');
+        return;
+      }
+
       if (isEditing) {
-        await updateMenuItem({ id: editItem.id, ...payload }).unwrap();
         showToast(overrides.isActive === false ? 'Dish deactivated' : 'Item updated successfully', 'success');
       } else {
-        await createMenuItem(payload).unwrap();
         showToast('Item added to menu', 'success');
       }
       navigation.goBack();
@@ -294,6 +315,11 @@ const MenuItemFormScreen = ({ route, navigation }: any) => {
             </View>
           </FormSection>
 
+          <RecipeSection
+            editor={recipe}
+            dish={{ name: formData.name, nameTelugu: formData.nameTelugu, description: formData.description }}
+          />
+
           <FormSection title="Visibility" icon={Eye} style={{ marginBottom: 0 }}>
             <ToggleRow
               label="Active on menu"
@@ -327,7 +353,7 @@ const MenuItemFormScreen = ({ route, navigation }: any) => {
             title={isEditing ? 'Save changes' : 'Save dish'}
             icon={Check}
             onPress={() => handleSave()}
-            loading={isCreating || isUpdating}
+            loading={isCreating || isUpdating || recipe.isSaving}
             disabled={loading}
             style={{ minWidth: 150 }}
           />

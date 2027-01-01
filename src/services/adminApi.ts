@@ -113,11 +113,19 @@ export const adminApi = apiSlice.injectEndpoints({
       invalidatesTags: ['Stock', 'Material'],
     }),
     // Backend accepts lowercase 'in' | 'out' only
-    recordStockTransaction: builder.mutation<any, { id: string; type: 'in' | 'out'; quantity: number }>({
+    recordStockTransaction: builder.mutation<any, { id: string; type: 'in' | 'out'; quantity: number; price?: number }>({
       query: ({ id, ...body }) => ({
         url: `/stock/${id}/transactions`,
         method: 'POST',
         body,
+      }),
+      invalidatesTags: ['Stock', 'Material'],
+    }),
+    updateStockPrice: builder.mutation<any, { id: string; price: number }>({
+      query: ({ id, price }) => ({
+        url: `/stock/${id}`,
+        method: 'PUT',
+        body: { price },
       }),
       invalidatesTags: ['Stock', 'Material'],
     }),
@@ -154,5 +162,6 @@ export const {
   useRecordWorkforcePaymentMutation,
   useCreateStockItemMutation,
   useRecordStockTransactionMutation,
+  useUpdateStockPriceMutation,
   useGetBillByIdQuery,
 } = adminApi;

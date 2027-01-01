@@ -5,6 +5,7 @@ import { Colors, Radii, Shadows } from '../../theme/colors';
 import { Button, Chip } from '../ui';
 import { useToast } from '../Toast';
 import { useRecordStockTransactionMutation } from '../../services/adminApi';
+import { Field } from '../menu/FormField';
 import BottomSheet from './BottomSheet';
 import { LEVEL_META, formatQty, getStockLevel, toNum } from './inventoryUtils';
 
@@ -25,6 +26,7 @@ const StockTransactionSheet = ({ item, initialType, visible, onClose }: Props) =
   const { showToast } = useToast();
   const [type, setType] = useState<TxnType>(initialType);
   const [qtyText, setQtyText] = useState('1');
+  const [priceText, setPriceText] = useState('');
   const [recordStockTransaction, { isLoading }] = useRecordStockTransactionMutation();
 
   // Reset each time the sheet opens for an item.
@@ -32,6 +34,7 @@ const StockTransactionSheet = ({ item, initialType, visible, onClose }: Props) =
     if (visible) {
       setType(initialType);
       setQtyText('1');
+      setPriceText('');
     }
   }, [visible, initialType, item?.id]);
 
@@ -41,6 +44,9 @@ const StockTransactionSheet = ({ item, initialType, visible, onClose }: Props) =
   const qty = Number(qtyText);
   const qtyValid = qtyText.trim() !== '' && isFinite(qty) && qty > 0;
   const after = round2(type === 'in' ? current + (qtyValid ? qty : 0) : current - (qtyValid ? qty : 0));
+  const lastPrice = toNum(item?.price);
+  const price = type === 'in' && priceText.trim() ? Number(priceText) : undefined;
+  const priceValid = price === undefined || (isFinite(price) && price > 0);
   const insufficient = type === 'out' && qtyValid && after < 0;
   const afterLevel = getStockLevel(after, min);
   const isIn = type === 'in';
@@ -55,13 +61,17 @@ const StockTransactionSheet = ({ item, initialType, visible, onClose }: Props) =
       showToast('Enter a quantity greater than 0', 'error');
       return;
     }
+    if (!priceValid) {
+      showToast('Enter a valid price', 'error');
+      return;
+    }
     if (insufficient) {
       showToast(`Only ${formatQty(current)} ${unit} available`, 'error');
       return;
     }
     try {
       // The API validates type as lowercase 'in' | 'out'
-      await recordStockTransaction({ id: item.id, type, quantity: qty }).unwrap();
+      await recordStockTransaction({ id: item.id, type, quantity: qty, ...(price !== undefined ? { price } : {}) }).unwrap();
       showToast(
         isIn ? `Added ${formatQty(qty)} ${unit} to ${item.name}` : `Used ${formatQty(qty)} ${unit} of ${item.name}`,
         'success'
@@ -151,6 +161,21 @@ const StockTransactionSheet = ({ item, initialType, visible, onClose }: Props) =
         ))}
         {!isIn && current > 0 && <Chip label={`All ${formatQty(current)}`} onPress={() => setQty(current)} />}
       </View>
+
+      {isIn && (
+        <Field
+          label={`Price paid per ${unit}`}
+          prefix="₹"
+          value={priceText}
+          onChangeText={(t) => setPriceText(t.replace(/[^0-9.]/g, ''))}
+          placeholder={lastPrice ? `Last price ₹${lastPrice}` : 'Optional'}
+          hint="Keeps dish costs and shopping lists up to date"
+          keyboardType="decimal-pad"
+          maxLength={10}
+          error={priceValid ? undefined : 'Enter a valid price'}
+          style={{ marginTop: 16, marginBottom: 0 }}
+        />
+      )}
 
       {/* Result preview */}
       <View style={[styles.preview, { backgroundColor: insufficient ? Colors.errorLight : LEVEL_META[afterLevel].bg }]}>

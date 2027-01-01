@@ -39,6 +39,7 @@ import HallExpensesScreen from '../screens/HallExpensesScreen';
 import PackagesScreen from '../screens/PackagesScreen';
 import VesselsScreen from '../screens/VesselsScreen';
 import FeedbackScreen from '../screens/FeedbackScreen';
+import ShoppingListScreen from '../screens/ShoppingListScreen';
 import IngredientCalcScreen from '../screens/IngredientCalcScreen';
 import PosterStudioScreen from '../screens/PosterStudioScreen';
 import AssistantScreen from '../screens/AssistantScreen';
@@ -72,6 +73,9 @@ const useOrderScreens = () => {
     <>
       {canViewOrder && <Stack.Screen name="OrderDetail" component={OrderDetailScreen} />}
       {canCreateOrder && <Stack.Screen name="NewOrder" component={NewOrderScreen} />}
+      {/* Opened from an order; its dishes without a recipe open the dish form */}
+      {hasPermission(user?.role, Permissions.VIEW_FINANCIALS) && <Stack.Screen name="ShoppingList" component={ShoppingListScreen} />}
+      {hasPermission(user?.role, Permissions.MANAGE_MENU_STOCK) && <Stack.Screen name="MenuItemForm" component={MenuItemFormScreen} />}
     </>
   );
 };
@@ -123,7 +127,6 @@ const MoreStack = () => {
       {can(Permissions.MANAGE_MENU_STOCK) && (
         <>
           <Stack.Screen name="Stock" component={StockScreen} />
-          <Stack.Screen name="MenuItemForm" component={MenuItemFormScreen} />
           <Stack.Screen name="Packages" component={PackagesScreen} />
         </>
       )}

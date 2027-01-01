@@ -34,6 +34,7 @@ import { Colors, Fonts, Gradients, Radii, Spacing, TabularNums, Typography } fro
 import { useGetOrderByIdQuery, useUpdateOrderStatusMutation, useDeleteOrderMutation } from '../services/orderApi';
 import { useGetExpensesQuery } from '../services/adminApi';
 import HallExpenseSheet from '../components/hallExpense/HallExpenseSheet';
+import OrderMaterialsCard from '../components/recipe/OrderMaterialsCard';
 import { useAuth } from '../services/AuthContext';
 import { hasPermission, Permissions } from '../utils/rbac';
 import { useToast } from '../components/Toast';
@@ -824,6 +825,14 @@ const OrderDetailScreen = ({ route, navigation }: any) => {
 
         {canSeeMoney && (
         <>
+        {/* ---------- Raw materials (from the dish recipes) ---------- */}
+        {currentStatus !== 'cancelled' && (
+          <>
+            <Text style={styles.overline}>Raw materials</Text>
+            <OrderMaterialsCard order={order} onOpen={() => navigation.navigate('ShoppingList', { orderId: order.id })} />
+          </>
+        )}
+
         {/* ---------- Expenses & profit ---------- */}
         <View style={styles.overlineRow}>
           <Text style={[styles.overline, { marginTop: 0, marginBottom: 0, flex: 1 }]}>Event expenses</Text>

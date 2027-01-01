@@ -27,6 +27,7 @@ import {
   Box,
   Sparkles,
   Palette,
+  ShoppingCart,
 } from 'lucide-react-native';
 import { Colors, Fonts, Radii, TabularNums } from '../theme/colors';
 import { AppSheet, SearchBar, StatusBadge, formatINRCompact, formatShortDate } from './ui';
@@ -46,6 +47,7 @@ const QUICK_MODULES = [
   { label: 'New order', hint: 'Create catering booking', icon: Plus, permission: Permissions.CREATE_ORDER, nav: (n: any) => n.navigate('Orders', { screen: 'NewOrder' }) },
   { label: 'Event calendar', hint: 'Month & agenda view', icon: CalendarDays, permission: Permissions.VIEW_EVENT_CALENDAR, nav: (n: any) => n.navigate('MoreStack', { screen: 'EventCalendar' }) },
   { label: 'Kitchen prep', hint: 'Daily cooking sheet', icon: ChefHat, permission: Permissions.VIEW_KITCHEN_PREP, nav: (n: any) => n.navigate('MoreStack', { screen: 'KitchenPrep' }) },
+  { label: 'Shopping list', hint: 'Materials for coming events', icon: ShoppingCart, permission: Permissions.VIEW_FINANCIALS, nav: (n: any) => n.navigate('MoreStack', { screen: 'ShoppingList' }) },
   { label: 'Bills & invoices', hint: 'Receivables & dues', icon: Receipt, permission: Permissions.VIEW_BILLS_TAB, nav: (n: any) => n.navigate('Bills') },
   { label: 'Analytics', hint: 'Revenue & margins', icon: ChartColumn, permission: Permissions.VIEW_ANALYTICS, nav: (n: any) => n.navigate('MoreStack', { screen: 'Analytics' }) },
   { label: 'Profit by event', hint: 'Per-order margin', icon: PiggyBank, permission: Permissions.VIEW_ANALYTICS, nav: (n: any) => n.navigate('MoreStack', { screen: 'OrderFinancials' }) },
