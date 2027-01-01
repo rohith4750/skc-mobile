@@ -1,0 +1,482 @@
+import React, { useMemo, useRef, useState } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  TextInput,
+  Pressable,
+  KeyboardAvoidingView,
+  Platform,
+  Linking,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Sparkles, Send, ArrowRight, MessageCircle, Trash2 } from 'lucide-react-native';
+import { Colors, Fonts, Radii, Spacing, TabularNums } from '../theme/colors';
+import { ScreenHeader, formatINR, formatINRCompact, formatShortDate } from '../components/ui';
+import { useGetOrdersQuery } from '../services/orderApi';
+import { useGetCustomersQuery } from '../services/customerApi';
+import { useGetMenuQuery } from '../services/menuApi';
+import { useGetBillsQuery } from '../services/adminApi';
+import { useGetAlertsQuery } from '../services/teamApi';
+import { useAuth } from '../services/AuthContext';
+import { hasPermission, Permissions } from '../utils/rbac';
+import { useToast } from '../components/Toast';
+import { useAskAgentMutation } from '../services/agentApi';
+
+type MsgAction = {
+  label: string;
+  onPress: () => void;
+  whatsapp?: boolean;
+};
+
+type ChatMessage = {
+  id: string;
+  role: 'agent' | 'user';
+  text: string;
+  live?: boolean;
+  action?: MsgAction;
+};
+
+const isCancelled = (o: any) => String(o.status || '').toLowerCase() === 'cancelled';
+
+const AssistantScreen = ({ navigation }: any) => {
+  const insets = useSafeAreaInsets();
+  const scrollRef = useRef<any>(null);
+  const { user } = useAuth();
+  const { showToast } = useToast();
+
+  const canMoney = hasPermission(user?.role, Permissions.VIEW_DASHBOARD_STATS);
+  const canBills = hasPermission(user?.role, Permissions.VIEW_BILLS_TAB);
+  const canAlerts = hasPermission(user?.role, Permissions.VIEW_ALERTS);
+
+  const { data: orders = [] } = useGetOrdersQuery();
+  const { data: customers = [] } = useGetCustomersQuery();
+  const { data: menuItems = [] } = useGetMenuQuery();
+  const { data: bills = [] } = useGetBillsQuery(undefined, { skip: !canBills });
+  const { data: alertsData } = useGetAlertsQuery(undefined, { skip: !canAlerts });
+  const [askAgent, { isLoading: asking }] = useAskAgentMutation();
+
+  const [input, setInput] = useState('');
+  const [messages, setMessages] = useState<ChatMessage[]>([
+    {
+      id: 'welcome',
+      role: 'agent',
+      text: `Namaste${user?.username ? `, ${user.username}` : ''}! I am your SKC Business Assistant for Srivatsasa & Koundinya Caterers.\n\nAsk me about today's billing, tomorrow's prep, overdue bills, top clients, quick quotes, or festival greetings.`,
+    },
+  ]);
+
+  const prompts = useMemo(
+    () =>
+      [
+        canMoney && "Today's summary",
+        canBills && 'Overdue bills',
+        "Tomorrow's prep",
+        canMoney && 'Monthly revenue',
+        canBills && 'Draft payment reminder',
+        'Top clients',
+        'Quote for 250 guests',
+        'Festival greeting',
+      ].filter(Boolean) as string[],
+    [canMoney, canBills]
+  );
+
+  const answerQuery = (raw: string): Omit<ChatMessage, 'id' | 'role'> => {
+    const q = raw.toLowerCase();
+    const activeOrders = orders.filter((o: any) => !isCancelled(o));
+
+    // 1. Overdue / Pending Bills
+    if (q.includes('overdue') || q.includes('unpaid') || q.includes('due') || q.includes('reminder')) {
+      if (!canBills) {
+        return { text: 'Billing details are restricted to super admin accounts.' };
+      }
+      const dueList = (Array.isArray(bills) ? bills : [])
+        .map((b: any) => {
+          const total = Number(b.totalAmount || b.order?.totalAmount || 0);
+          const paid = Number(b.paidAmount || 0);
+          const due = b.remainingAmount != null ? Math.max(0, Number(b.remainingAmount)) : Math.max(0, total - paid);
+          return { b, due, name: b.order?.customer?.name || 'Walk-in', phone: b.order?.customer?.phone };
+        })
+        .filter((x) => x.due > 0)
+        .sort((a, b) => b.due - a.due);
+
+      if (dueList.length === 0) {
+        return { text: 'Great news — there are no unpaid or overdue bills right now!' };
+      }
+
+      if (q.includes('reminder')) {
+        const top = dueList[0];
+        const msg = `Namaskaram ${top.name},\n\nThis is a polite reminder from Srivatsasa & Koundinya Caterers regarding your pending balance of ${formatINR(top.due)}. Kindly confirm once the payment is arranged.\n\nWarm regards,\nSrivatsasa & Koundinya Caterers\n9866525102`;
+        return {
+          text: `Here is a ready payment reminder for ${top.name} (${formatINR(top.due)} due):\n\n"${msg}"`,
+          action: top.phone
+            ? {
+                label: 'Send on WhatsApp',
+                whatsapp: true,
+                onPress: () => Linking.openURL(`https://wa.me/91${String(top.phone).replace(/\D/g, '').slice(-10)}?text=${encodeURIComponent(msg)}`),
+              }
+            : { label: 'Open Bills', onPress: () => navigation.navigate('Bills') },
+        };
+      }
+
+      const totalDue = dueList.reduce((s, x) => s + x.due, 0);
+      const lines = dueList
+        .slice(0, 5)
+        .map((x, i) => `${i + 1}. ${x.name} — ${formatINR(x.due)}`)
+        .join('\n');
+      return {
+        text: `You have ${dueList.length} pending bills totalling ${formatINR(totalDue)}.\n\nTop balances:\n${lines}`,
+        action: { label: 'Open Bills', onPress: () => navigation.navigate('Bills') },
+      };
+    }
+
+    // 2. Tomorrow's prep / schedule
+    if (q.includes('tomorrow') || q.includes('prep') || q.includes('cook') || q.includes('schedule')) {
+      const tmr = new Date();
+      tmr.setDate(tmr.getDate() + 1);
+      const tmrStr = tmr.toDateString();
+      const tmrOrders = activeOrders.filter((o: any) => o.eventDate && new Date(o.eventDate).toDateString() === tmrStr);
+      if (tmrOrders.length === 0) {
+        return {
+          text: `No active events are scheduled for tomorrow (${formatShortDate(tmr)}).`,
+          action: { label: 'Open Kitchen Prep', onPress: () => navigation.navigate('KitchenPrep') },
+        };
+      }
+      const plates = tmrOrders.reduce((s: number, o: any) => s + Number(o.numberOfMembers || 0), 0);
+      const lines = tmrOrders
+        .slice(0, 5)
+        .map((o: any, i: number) => `${i + 1}. ${o.customer?.name || o.eventName || 'Event'}${o.numberOfMembers ? ` (${o.numberOfMembers} guests)` : ''}`)
+        .join('\n');
+      return {
+        text: `Tomorrow (${formatShortDate(tmr)}): ${tmrOrders.length} ${tmrOrders.length === 1 ? 'event' : 'events'}${plates > 0 ? ` · ${plates} guests` : ''}.\n\n${lines}`,
+        action: { label: 'Open Kitchen Prep', onPress: () => navigation.navigate('KitchenPrep') },
+      };
+    }
+
+    // 3. Today's summary
+    if (q.includes('today') || q.includes('summary') || q.includes('status')) {
+      const todayStr = new Date().toDateString();
+      const todayOrders = activeOrders.filter((o: any) => (o.eventDate || o.createdAt) && new Date(o.eventDate || o.createdAt).toDateString() === todayStr);
+      const activeCount = activeOrders.filter((o: any) => ['PENDING', 'IN_PROGRESS', 'IN PROGRESS', 'PREPARING'].includes(String(o.status || '').toUpperCase())).length;
+      if (!canMoney) {
+        return {
+          text: `Today: ${todayOrders.length} scheduled events · ${activeCount} active orders in pipeline · ${menuItems.length} live dishes.`,
+          action: { label: 'View Orders', onPress: () => navigation.navigate('Orders', { screen: 'OrdersHome' }) },
+        };
+      }
+      const billed = todayOrders.reduce((s: number, o: any) => s + Number(o.totalAmount || 0), 0);
+      const collected = todayOrders.reduce((s: number, o: any) => s + Number(o.advancePaid || 0), 0);
+      return {
+        text: `Today's snapshot:\n• Events today: ${todayOrders.length}\n• Billed: ${formatINR(billed)}\n• Collected: ${formatINR(collected)}\n• Active pipeline: ${activeCount} orders\n• Clients: ${customers.length} · Dishes: ${menuItems.length}`,
+        action: { label: 'View Analytics', onPress: () => navigation.navigate('Analytics') },
+      };
+    }
+
+    // 4. Monthly revenue
+    if (q.includes('month') || q.includes('revenue') || q.includes('profit') || q.includes('mtd')) {
+      if (!canMoney) {
+        return { text: 'Financial figures are restricted to admin / super admin roles.' };
+      }
+      const now = new Date();
+      const monthOrders = activeOrders.filter((o: any) => {
+        const d = new Date(o.eventDate || o.createdAt || 0);
+        return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
+      });
+      const total = monthOrders.reduce((s: number, o: any) => s + Number(o.totalAmount || 0), 0);
+      const paid = monthOrders.reduce((s: number, o: any) => s + Number(o.advancePaid || 0), 0);
+      return {
+        text: `Month-to-date (${now.toLocaleDateString('en-IN', { month: 'long' })}):\n• Orders: ${monthOrders.length}\n• Total billed: ${formatINR(total)}\n• Collected: ${formatINR(paid)}\n• Pending: ${formatINR(Math.max(0, total - paid))}`,
+        action: { label: 'Open Analytics', onPress: () => navigation.navigate('Analytics') },
+      };
+    }
+
+    // 5. Top clients
+    if (q.includes('client') || q.includes('customer') || q.includes('top')) {
+      const map = new Map<string, { name: string; count: number; total: number }>();
+      activeOrders.forEach((o: any) => {
+        const name = o.customer?.name || 'Walk-in';
+        const cur = map.get(name) || { name, count: 0, total: 0 };
+        cur.count += 1;
+        cur.total += Number(o.totalAmount || 0);
+        map.set(name, cur);
+      });
+      const top = Array.from(map.values())
+        .sort((a, b) => (canMoney ? b.total - a.total : b.count - a.count))
+        .slice(0, 5);
+      const lines = top
+        .map((c, i) => `${i + 1}. ${c.name} — ${c.count} ${c.count === 1 ? 'order' : 'orders'}${canMoney ? ` (${formatINRCompact(c.total)})` : ''}`)
+        .join('\n');
+      return {
+        text: top.length ? `Top clients:\n${lines}` : 'No client history found yet.',
+        action: { label: 'Open Customers', onPress: () => navigation.navigate('Customers') },
+      };
+    }
+
+    // 6. Quote / estimate for N guests
+    if (q.includes('quote') || q.includes('estimate') || q.includes('guest') || q.includes('plate')) {
+      const match = q.match(/\d+/);
+      const guests = match ? Math.max(20, parseInt(match[0], 10)) : 250;
+      const breakfastEst = guests * 140;
+      const lunchEst = guests * 320;
+      const dinnerEst = guests * 420;
+      return {
+        text: `Quick indicative quote for ${guests} guests:\n• Classic Tiffin (₹140/pl): ${formatINR(breakfastEst)}\n• Muhurtham Lunch (₹320/pl): ${formatINR(lunchEst)}\n• Reception Dinner (₹420/pl): ${formatINR(dinnerEst)}\n\nUse Cost & Materials for exact raw quantities and profit margins.`,
+        action: { label: 'Open Cost Calculator', onPress: () => navigation.navigate('IngredientCalc') },
+      };
+    }
+
+    // 7. Festival greeting / Poster
+    if (q.includes('poster') || q.includes('greeting') || q.includes('festival') || q.includes('wish')) {
+      return {
+        text: `You can design and export an HD branded festival poster with your exact SKC lotus crest, proprietor name, and phone numbers in seconds!`,
+        action: { label: 'Open Poster Studio', onPress: () => navigation.navigate('PosterStudio') },
+      };
+    }
+
+    // 8. Alerts
+    if (q.includes('alert') || q.includes('stock')) {
+      const urgent = (alertsData?.summary?.critical || 0) + (alertsData?.summary?.high || 0);
+      return {
+        text: canAlerts
+          ? `You currently have ${urgent} urgent alerts (${alertsData?.summary?.critical || 0} critical, ${alertsData?.summary?.high || 0} high).`
+          : 'Alerts are restricted for your role.',
+        action: canAlerts ? { label: 'Open Alerts', onPress: () => navigation.navigate('Alerts') } : undefined,
+      };
+    }
+
+    // Default helpful response
+    return {
+      text: `I can help with:\n• Today's summary & monthly revenue\n• Overdue bills & WhatsApp payment reminders\n• Tomorrow's kitchen prep\n• Top repeat clients\n• Quick quote estimates (e.g., "Quote for 300 guests")\n• Festival posters in Poster Studio`,
+      action: { label: 'Open Poster Studio', onPress: () => navigation.navigate('PosterStudio') },
+    };
+  };
+
+  const screenAction = (screen?: string): MsgAction | undefined => {
+    switch (screen) {
+      case 'Bills': return { label: 'Open Bills', onPress: () => navigation.navigate('Bills') };
+      case 'KitchenPrep': return { label: 'Open Kitchen Prep', onPress: () => navigation.navigate('KitchenPrep') };
+      case 'Analytics': return { label: 'Open Analytics', onPress: () => navigation.navigate('Analytics') };
+      case 'Customers': return { label: 'Open Customers', onPress: () => navigation.navigate('Customers') };
+      case 'IngredientCalc': return { label: 'Open Cost Calculator', onPress: () => navigation.navigate('IngredientCalc') };
+      case 'Alerts': return { label: 'Open Alerts', onPress: () => navigation.navigate('Alerts') };
+      case 'PosterStudio': return { label: 'Open Poster Studio', onPress: () => navigation.navigate('PosterStudio') };
+      case 'Orders': return { label: 'View Orders', onPress: () => navigation.navigate('Orders', { screen: 'OrdersHome' }) };
+      default: return undefined;
+    }
+  };
+
+  const buildLiveSummary = () => {
+    const activeOrders = orders.filter((o: any) => !isCancelled(o));
+    const lines = [
+      `Active orders: ${activeOrders.length}`,
+      `Customers: ${customers.length}`,
+      `Menu items: ${menuItems.length}`,
+    ];
+    if (canMoney) {
+      const billed = activeOrders.reduce((s: number, o: any) => s + Number(o.totalAmount || 0), 0);
+      const paid = activeOrders.reduce((s: number, o: any) => s + Number(o.advancePaid || 0), 0);
+      lines.push(`Total billed: ${formatINR(billed)}`, `Collected: ${formatINR(paid)}`, `Pending: ${formatINR(Math.max(0, billed - paid))}`);
+    }
+    return lines.join(' | ');
+  };
+
+  const send = async (textOverride?: string) => {
+    const q = (textOverride ?? input).trim();
+    if (!q || asking) return;
+    if (!textOverride) setInput('');
+    const userMsg: ChatMessage = { id: `u_${Date.now()}`, role: 'user', text: q };
+    setMessages((prev) => [...prev, userMsg]);
+    setTimeout(() => scrollRef.current?.scrollToEnd?.({ animated: true }), 60);
+
+    try {
+      const res = await askAgent({
+        message: q,
+        history: messages.slice(-6).map((m) => ({ role: m.role === 'user' ? 'user' : 'assistant', text: m.text })),
+        context: {
+          role: user?.role,
+          username: user?.username,
+          summary: buildLiveSummary(),
+        },
+      }).unwrap();
+
+      if (res?.reply) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `a_${Date.now() + 1}`,
+            role: 'agent',
+            text: res.reply,
+            live: true,
+            action: screenAction(res.suggestedScreen),
+          },
+        ]);
+        setTimeout(() => scrollRef.current?.scrollToEnd?.({ animated: true }), 80);
+        return;
+      }
+    } catch {
+      // Fall back cleanly to the instant local engine when offline or before backend route deploys
+    }
+
+    const replyData = answerQuery(q);
+    const agentMsg: ChatMessage = { id: `a_${Date.now() + 1}`, role: 'agent', ...replyData };
+    setMessages((prev) => [...prev, agentMsg]);
+    setTimeout(() => scrollRef.current?.scrollToEnd?.({ animated: true }), 80);
+  };
+
+  const clearChat = () => {
+    setMessages([messages[0]]);
+    showToast('Conversation cleared', 'info');
+  };
+
+  return (
+    <View style={styles.container}>
+      <ScreenHeader
+        title="SKC assistant"
+        subtitle="Live insights, reminders & quick quotes"
+        onBack={() => navigation.goBack()}
+        right={
+          <Pressable onPress={clearChat} style={styles.clearBtn} hitSlop={8} accessibilityLabel="Clear chat">
+            <Trash2 size={16} color={Colors.textSecondary} strokeWidth={1.9} />
+          </Pressable>
+        }
+      />
+
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
+        <ScrollView
+          ref={scrollRef}
+          contentContainerStyle={styles.chatList}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          {messages.map((m) => (
+            <View key={m.id} style={[styles.bubbleWrap, m.role === 'user' ? styles.userWrap : styles.agentWrap]}>
+              {m.role === 'agent' && (
+                <View style={styles.agentBadge}>
+                  <Sparkles size={11} color={Colors.secondary} strokeWidth={2.2} />
+                  <Text style={styles.agentBadgeText}>{m.live ? 'GEMINI AI' : 'SKC AGENT'}</Text>
+                </View>
+              )}
+              <View style={[styles.bubble, m.role === 'user' ? styles.userBubble : styles.agentBubble]}>
+                <Text style={[styles.msgText, m.role === 'user' && { color: Colors.white }]}>{m.text}</Text>
+                {m.action && (
+                  <Pressable
+                    onPress={m.action.onPress}
+                    style={[styles.actionBtn, m.action.whatsapp && { backgroundColor: Colors.success, borderColor: Colors.success }]}
+                  >
+                    {m.action.whatsapp && <MessageCircle size={13} color={Colors.white} strokeWidth={2.2} />}
+                    <Text style={[styles.actionText, m.action.whatsapp && { color: Colors.white }]}>{m.action.label}</Text>
+                    <ArrowRight size={13} color={m.action.whatsapp ? Colors.white : Colors.primary} strokeWidth={2.2} />
+                  </Pressable>
+                )}
+              </View>
+            </View>
+          ))}
+        </ScrollView>
+
+        <View style={[styles.composerWrap, { paddingBottom: Math.max(insets.bottom, 10) }]}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.promptRow}>
+            {prompts.map((p) => (
+              <Pressable key={p} onPress={() => send(p)} style={({ pressed }) => [styles.promptChip, pressed && { backgroundColor: Colors.primaryLight }]}>
+                <Text style={styles.promptText}>{p}</Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+
+          <View style={styles.inputRow}>
+            <TextInput
+              style={styles.input}
+              value={input}
+              onChangeText={setInput}
+              placeholder="Ask about orders, bills, prep, quotes…"
+              placeholderTextColor={Colors.textTertiary}
+              returnKeyType="send"
+              onSubmitEditing={() => send()}
+            />
+            <Pressable
+              onPress={() => send()}
+              style={[styles.sendBtn, !input.trim() && { opacity: 0.45 }]}
+              disabled={!input.trim()}
+              accessibilityLabel="Send"
+            >
+              <Send size={16} color={Colors.white} strokeWidth={2.2} />
+            </Pressable>
+          </View>
+        </View>
+      </KeyboardAvoidingView>
+    </View>
+  );
+};
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: Colors.background },
+  clearBtn: { width: 36, height: 36, borderRadius: Radii.md, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.surface, alignItems: 'center', justifyContent: 'center' },
+
+  chatList: { padding: Spacing.screen, paddingBottom: 16, gap: 12 },
+  bubbleWrap: { maxWidth: '88%' },
+  agentWrap: { alignSelf: 'flex-start' },
+  userWrap: { alignSelf: 'flex-end' },
+
+  agentBadge: { flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: 4, marginLeft: 2 },
+  agentBadgeText: { fontFamily: Fonts.bold, fontSize: 9.5, letterSpacing: 0.8, color: Colors.secondary },
+
+  bubble: { borderRadius: 14, paddingHorizontal: 13, paddingVertical: 11, borderWidth: 1 },
+  agentBubble: { backgroundColor: Colors.surface, borderColor: Colors.border },
+  userBubble: { backgroundColor: Colors.primary, borderColor: Colors.primaryDark },
+  msgText: { fontFamily: Fonts.regular, fontSize: 13.5, lineHeight: 19.5, color: Colors.text, ...TabularNums },
+
+  actionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 5,
+    marginTop: 10,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: Radii.sm,
+    backgroundColor: Colors.primaryLight,
+    borderWidth: 1,
+    borderColor: Colors.primarySoft,
+  },
+  actionText: { fontFamily: Fonts.semiBold, fontSize: 12, color: Colors.primary },
+
+  composerWrap: {
+    backgroundColor: '#FFFDF9',
+    borderTopWidth: 1,
+    borderTopColor: Colors.border,
+    paddingTop: 8,
+  },
+  promptRow: { gap: 6, paddingHorizontal: Spacing.screen, paddingBottom: 8 },
+  promptChip: {
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: Radii.pill,
+    backgroundColor: Colors.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  promptText: { fontFamily: Fonts.medium, fontSize: 12, color: Colors.text },
+
+  inputRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: Spacing.screen },
+  input: {
+    fontFamily: Fonts.regular,
+    flex: 1,
+    height: 42,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    backgroundColor: Colors.surface,
+    paddingHorizontal: 13,
+    fontSize: 14,
+    color: Colors.text,
+  },
+  sendBtn: {
+    width: 42,
+    height: 42,
+    borderRadius: Radii.md,
+    backgroundColor: Colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+});
+
+export default AssistantScreen;

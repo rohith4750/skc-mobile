@@ -185,13 +185,8 @@ const BillsScreen = ({ navigation }: any) => {
     setSearchQuery('');
   };
 
-  const openOrder = (bill: Bill) => {
-    if (bill.order) {
-      // OrderDetail is registered in the Bills stack too, so Back returns to Bills
-      navigation.navigate('OrderDetail', { order: bill.order });
-    } else {
-      showToast('Order details not available', 'error');
-    }
+  const openBill = (bill: Bill) => {
+    navigation.navigate('BillDetail', { bill, billId: bill.id });
   };
 
   const shareBillPdf = async (bill: Bill) => {
@@ -248,7 +243,7 @@ const BillsScreen = ({ navigation }: any) => {
       return (
         <Pressable
           style={({ pressed }) => [styles.compactRow, pressed && { backgroundColor: Colors.surfaceSubtle }]}
-          onPress={() => openOrder(item)}
+          onPress={() => openBill(item)}
         >
           <View style={{ flex: 1 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
@@ -270,7 +265,7 @@ const BillsScreen = ({ navigation }: any) => {
     const accent = due > 0 ? Colors.warning : Colors.success;
 
     return (
-      <PressableScale style={styles.billCard} onPress={() => openOrder(item)} scaleTo={0.99}>
+      <PressableScale style={styles.billCard} onPress={() => openBill(item)} scaleTo={0.99}>
         <View style={[styles.statusStripe, { backgroundColor: accent }]} />
         <View style={styles.billInner}>
           <View style={styles.cardTop}>

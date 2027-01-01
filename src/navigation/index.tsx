@@ -10,6 +10,7 @@ import OrdersScreen from '../screens/OrdersScreen';
 import OrderDetailScreen from '../screens/OrderDetailScreen';
 import NewOrderScreen from '../screens/NewOrderScreen';
 import BillsScreen from '../screens/BillsScreen';
+import BillDetailScreen from '../screens/BillDetailScreen';
 import DeliveryScreen from '../screens/DeliveryScreen';
 import MoreScreen from '../screens/MoreScreen';
 
@@ -39,6 +40,8 @@ import PackagesScreen from '../screens/PackagesScreen';
 import VesselsScreen from '../screens/VesselsScreen';
 import FeedbackScreen from '../screens/FeedbackScreen';
 import IngredientCalcScreen from '../screens/IngredientCalcScreen';
+import PosterStudioScreen from '../screens/PosterStudioScreen';
+import AssistantScreen from '../screens/AssistantScreen';
 
 import { useAuth } from '../services/AuthContext';
 import { Colors } from '../theme/colors';
@@ -76,6 +79,7 @@ const OrdersStack = () => (
 const BillsStack = () => (
   <Stack.Navigator screenOptions={stackOptions}>
     <Stack.Screen name="BillsHome" component={BillsScreen} />
+    <Stack.Screen name="BillDetail" component={BillDetailScreen} />
     {orderScreens}
   </Stack.Navigator>
 );
@@ -106,6 +110,8 @@ const MoreStack = () => {
       <Stack.Screen name="Vessels" component={VesselsScreen} />
       <Stack.Screen name="Feedback" component={FeedbackScreen} />
       <Stack.Screen name="IngredientCalc" component={IngredientCalcScreen} />
+      <Stack.Screen name="PosterStudio" component={PosterStudioScreen} />
+      <Stack.Screen name="Assistant" component={AssistantScreen} />
 
       {/* Feature areas: only registered for roles that may use them */}
       {can(Permissions.VIEW_EVENT_CALENDAR) && <Stack.Screen name="EventCalendar" component={EventCalendarScreen} />}

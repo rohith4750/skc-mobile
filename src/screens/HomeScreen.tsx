@@ -545,20 +545,20 @@ const HomeScreen = ({ navigation }: any) => {
 
             {isWide ? (
               <View style={styles.metricRow4}>
-                {metrics.map((m) => (
-                  <MetricCard key={m.key} {...m} compact />
+                {metrics.map(({ key, ...rest }) => (
+                  <MetricCard key={key} {...rest} compact />
                 ))}
               </View>
             ) : (
               <View style={styles.metricGrid2}>
                 <View style={styles.metricPair}>
-                  {metrics[0] && <MetricCard {...metrics[0]} />}
-                  {metrics[1] && <MetricCard {...metrics[1]} />}
+                  {metrics[0] && (() => { const { key, ...rest } = metrics[0]; return <MetricCard key={key} {...rest} />; })()}
+                  {metrics[1] && (() => { const { key, ...rest } = metrics[1]; return <MetricCard key={key} {...rest} />; })()}
                 </View>
                 {(metrics[2] || metrics[3]) && (
                   <View style={styles.metricPair}>
-                    {metrics[2] && <MetricCard {...metrics[2]} />}
-                    {metrics[3] ? <MetricCard {...metrics[3]} /> : <View style={{ flex: 1 }} />}
+                    {metrics[2] && (() => { const { key, ...rest } = metrics[2]; return <MetricCard key={key} {...rest} />; })()}
+                    {metrics[3] ? (() => { const { key, ...rest } = metrics[3]; return <MetricCard key={key} {...rest} />; })() : <View style={{ flex: 1 }} />}
                   </View>
                 )}
               </View>

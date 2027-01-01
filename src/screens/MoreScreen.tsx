@@ -30,6 +30,8 @@ import {
   Calculator,
   MessageSquareText,
   Box,
+  Sparkles,
+  Palette,
 } from 'lucide-react-native';
 import { Colors, Fonts, Radii, Shadows, Spacing } from '../theme/colors';
 import { useAuth } from '../services/AuthContext';
@@ -66,6 +68,13 @@ const MoreScreen = ({ navigation }: any) => {
   const go = (screen: string) => () => navigation.navigate(screen);
 
   const moduleSections = [
+    {
+      title: 'SKC Agents & Studio',
+      modules: [
+        { id: 'Assistant', label: 'SKC assistant', subtitle: 'Ask about revenue, dues, prep & quotes', icon: Sparkles, primary: true, onPress: go('Assistant'), permission: Permissions.VIEW_ORDERS_TAB },
+        { id: 'PosterStudio', label: 'Poster studio', subtitle: 'Branded festival greetings & HD flyers', icon: Palette, onPress: go('PosterStudio'), permission: Permissions.VIEW_ORDERS_TAB },
+      ],
+    },
     {
       title: 'Orders & Operations',
       modules: [

@@ -25,6 +25,8 @@ import {
   Calculator,
   MessageSquareText,
   Box,
+  Sparkles,
+  Palette,
 } from 'lucide-react-native';
 import { Colors, Fonts, Radii, TabularNums } from '../theme/colors';
 import { AppSheet, SearchBar, StatusBadge, formatINRCompact, formatShortDate } from './ui';
@@ -63,6 +65,8 @@ const QUICK_MODULES = [
   { label: 'Cost & materials', hint: 'Ingredient & margin calculator', icon: Calculator, permission: Permissions.VIEW_ORDERS_TAB, nav: (n: any) => n.navigate('MoreStack', { screen: 'IngredientCalc' }) },
   { label: 'Vessel tracker', hint: 'Equipment & return log', icon: Box, permission: Permissions.VIEW_ORDERS_TAB, nav: (n: any) => n.navigate('MoreStack', { screen: 'Vessels' }) },
   { label: 'Client feedback', hint: 'Ratings & referrals', icon: MessageSquareText, permission: Permissions.VIEW_ORDERS_TAB, nav: (n: any) => n.navigate('MoreStack', { screen: 'Feedback' }) },
+  { label: 'SKC assistant', hint: 'Ask about dues, prep & quotes', icon: Sparkles, permission: Permissions.VIEW_ORDERS_TAB, nav: (n: any) => n.navigate('MoreStack', { screen: 'Assistant' }) },
+  { label: 'Poster studio', hint: 'Festival greetings & HD posters', icon: Palette, permission: Permissions.VIEW_ORDERS_TAB, nav: (n: any) => n.navigate('MoreStack', { screen: 'PosterStudio' }) },
 ];
 
 export const GlobalSearchModal = ({
