@@ -29,6 +29,57 @@ export type ChatAgentResponse = {
   suggestedScreen?: 'Bills' | 'KitchenPrep' | 'Analytics' | 'Customers' | 'IngredientCalc' | 'Alerts' | 'PosterStudio' | 'Orders';
 };
 
+export type ScanMode = 'auto' | 'hall_expense' | 'order' | 'menu';
+
+export type ScannedExpenseDraft = {
+  vendor?: string;
+  category?: string;
+  amount: number;
+  date?: string;
+  description?: string;
+  items?: { name: string; qty?: number; amount?: number }[];
+};
+
+export type ScannedOrderDraft = {
+  customerName?: string;
+  eventName?: string;
+  eventDate?: string;
+  venue?: string;
+  guests?: number;
+  dishes?: string[];
+  notes?: string;
+};
+
+export type ScannedMenuDish = {
+  name: string;
+  nameTelugu?: string;
+  price?: number | null;
+  type?: string[];
+  unit?: string;
+  description?: string;
+};
+
+export type ScanAgentRequest = {
+  imageBase64: string;
+  mimeType: string;
+  mode: ScanMode;
+  prompt?: string;
+  context?: {
+    role?: string;
+    username?: string;
+    summary?: string;
+  };
+};
+
+export type ScanAgentResponse = {
+  reply: string;
+  detectedMode?: Exclude<ScanMode, 'auto'>;
+  expense?: ScannedExpenseDraft;
+  order?: ScannedOrderDraft;
+  menuItems?: ScannedMenuDish[];
+  suggestedScreen?: ChatAgentResponse['suggestedScreen'];
+};
+
 export const agentApi = apiSlice.injectEndpoints({
   endpoints: (builder) => ({
     generatePoster: builder.mutation<PosterAgentResponse, PosterAgentRequest>({
@@ -45,7 +96,14 @@ export const agentApi = apiSlice.injectEndpoints({
         body,
       }),
     }),
+    scanImage: builder.mutation<ScanAgentResponse, ScanAgentRequest>({
+      query: (body) => ({
+        url: 'agent/scan',
+        method: 'POST',
+        body,
+      }),
+    }),
   }),
 });
 
-export const { useGeneratePosterMutation, useAskAgentMutation } = agentApi;
+export const { useGeneratePosterMutation, useAskAgentMutation, useScanImageMutation } = agentApi;

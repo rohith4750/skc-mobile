@@ -11,16 +11,35 @@ import {
   ActivityIndicator,
   Linking,
   Share,
+  Image,
+  Alert,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as ImagePicker from 'expo-image-picker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Sparkles, Send, ArrowRight, MessageCircle, Trash2, Share2, Phone } from 'lucide-react-native';
+import {
+  Sparkles,
+  Send,
+  ArrowRight,
+  MessageCircle,
+  Trash2,
+  Share2,
+  Phone,
+  Camera,
+  Image as ImageIcon,
+  X,
+  CheckCircle2,
+  Receipt,
+  ClipboardList,
+  UtensilsCrossed,
+} from 'lucide-react-native';
 import { Colors, Fonts, Radii, Spacing, TabularNums } from '../theme/colors';
 import { ScreenHeader, formatINR, formatINRCompact, formatShortDate } from '../components/ui';
 import { useGetOrdersQuery } from '../services/orderApi';
 import { useGetCustomersQuery } from '../services/customerApi';
-import { useGetMenuQuery } from '../services/menuApi';
+import { useCreateMenuItemMutation, useGetMenuQuery } from '../services/menuApi';
 import {
+  useCreateExpenseMutation,
   useGetBillsQuery,
   useGetExpensesQuery,
   useGetMaterialsQuery,
@@ -30,7 +49,27 @@ import { useGetAlertsQuery } from '../services/teamApi';
 import { useAuth } from '../services/AuthContext';
 import { hasPermission, Permissions } from '../utils/rbac';
 import { useToast } from '../components/Toast';
-import { useAskAgentMutation } from '../services/agentApi';
+import {
+  ScanMode,
+  ScannedExpenseDraft,
+  ScannedMenuDish,
+  ScannedOrderDraft,
+  useAskAgentMutation,
+  useScanImageMutation,
+} from '../services/agentApi';
+
+type AttachedImage = {
+  uri: string;
+  base64: string;
+  mimeType: string;
+};
+
+const SCAN_MODES: { key: ScanMode; label: string }[] = [
+  { key: 'auto', label: 'Auto detect' },
+  { key: 'hall_expense', label: 'Receipt → Expense' },
+  { key: 'order', label: 'Order note' },
+  { key: 'menu', label: 'Menu card' },
+];
 
 type MsgAction = {
   label: string;
@@ -45,6 +84,10 @@ type ChatMessage = {
   text: string;
   live?: boolean;
   action?: MsgAction;
+  imageUri?: string;
+  expenseDraft?: ScannedExpenseDraft;
+  orderDraft?: ScannedOrderDraft;
+  menuDraft?: ScannedMenuDish[];
   /** Serializable hint so persisted messages keep quick navigation after restart. */
   suggestedScreen?: string;
 };
@@ -97,6 +140,8 @@ const AssistantScreen = ({ navigation }: any) => {
   const canWorkforcePay = hasPermission(user?.role, Permissions.MANAGE_WORKFORCE_PAYMENTS);
   const canMenu = hasPermission(user?.role, Permissions.MANAGE_MENU_STOCK);
   const canQuotes = hasPermission(user?.role, Permissions.MANAGE_QUOTATIONS);
+  const canLogHallExpense = hasPermission(user?.role, Permissions.LOG_HALL_EXPENSE);
+  const canCreateOrder = hasPermission(user?.role, Permissions.CREATE_ORDER);
 
   const { data: orders = [] } = useGetOrdersQuery();
   const { data: customers = [] } = useGetCustomersQuery(undefined, { skip: !canCustomers });
@@ -107,9 +152,17 @@ const AssistantScreen = ({ navigation }: any) => {
   const { data: workforce = [] } = useGetWorkforceQuery(undefined, { skip: !canWorkforce });
   const { data: alertsData } = useGetAlertsQuery(undefined, { skip: !canAlerts });
   const [askAgent, { isLoading: asking }] = useAskAgentMutation();
+  const [scanImage, { isLoading: scanning }] = useScanImageMutation();
+  const [createExpense] = useCreateExpenseMutation();
+  const [createMenuItem] = useCreateMenuItemMutation();
 
+  const busy = asking || scanning;
   const historyKey = user?.id ? `${STORAGE_PREFIX}:${user.id}` : STORAGE_PREFIX;
   const [input, setInput] = useState('');
+  const [attachedImage, setAttachedImage] = useState<AttachedImage | null>(null);
+  const [scanMode, setScanMode] = useState<ScanMode>('auto');
+  const [savedDrafts, setSavedDrafts] = useState<Record<string, boolean>>({});
+  const [savingDraftId, setSavingDraftId] = useState<string | null>(null);
   const [hydrated, setHydrated] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>(() => [buildWelcome(user?.username)]);
 
@@ -656,13 +709,171 @@ const AssistantScreen = ({ navigation }: any) => {
     return lines.join(' | ');
   };
 
+  const pickImage = async (source: 'camera' | 'gallery') => {
+    try {
+      if (source === 'camera') {
+        const perm = await ImagePicker.requestCameraPermissionsAsync();
+        if (!perm.granted) {
+          Alert.alert('Camera permission needed', 'Allow camera access in Settings to scan receipts, orders, and menus.');
+          return;
+        }
+      } else {
+        const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (!perm.granted) {
+          Alert.alert('Gallery permission needed', 'Allow photo library access in Settings to pick an image.');
+          return;
+        }
+      }
+      const opts: ImagePicker.ImagePickerOptions = {
+        mediaTypes: ['images'],
+        allowsEditing: false,
+        quality: 0.55,
+        base64: true,
+      };
+      const result =
+        source === 'camera'
+          ? await ImagePicker.launchCameraAsync(opts)
+          : await ImagePicker.launchImageLibraryAsync(opts);
+      if (result.canceled || !result.assets?.[0]) return;
+      const asset = result.assets[0];
+      if (!asset.base64) {
+        showToast('Could not read image data. Try another photo.', 'error');
+        return;
+      }
+      setAttachedImage({
+        uri: asset.uri,
+        base64: asset.base64,
+        mimeType: asset.mimeType || 'image/jpeg',
+      });
+    } catch {
+      showToast('Could not open image picker', 'error');
+    }
+  };
+
+  const saveExpenseDraft = async (msgId: string, draft: ScannedExpenseDraft) => {
+    if (savedDrafts[msgId] || savingDraftId) return;
+    if (!canLogHallExpense && !canExpenses) {
+      showToast('You do not have permission to log expenses', 'error');
+      return;
+    }
+    const amount = Number(draft.amount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      showToast('Invalid amount in scanned receipt', 'error');
+      return;
+    }
+    setSavingDraftId(msgId);
+    try {
+      const parsedDate = draft.date ? parseLocalDate(draft.date) : null;
+      await createExpense({
+        category: (draft.category || 'groceries').toLowerCase(),
+        recipient: draft.vendor || undefined,
+        amount,
+        paidAmount: amount,
+        paymentStatus: 'paid',
+        paymentDate: (parsedDate || new Date()).toISOString(),
+        description:
+          draft.description ||
+          (Array.isArray(draft.items) && draft.items.length
+            ? `AI scanned: ${draft.items.map((i) => i.name).join(', ')}`
+            : 'Added via SKC Assistant image scan'),
+      }).unwrap();
+      setSavedDrafts((p) => ({ ...p, [msgId]: true }));
+      showToast(`Saved ${formatINR(amount)} expense!`, 'success');
+    } catch (err: any) {
+      showToast(err?.data?.error || 'Could not save expense', 'error');
+    } finally {
+      setSavingDraftId(null);
+    }
+  };
+
+  const saveMenuDraft = async (msgId: string, dishes: ScannedMenuDish[]) => {
+    if (savedDrafts[msgId] || savingDraftId || !canMenu) return;
+    setSavingDraftId(msgId);
+    let added = 0;
+    try {
+      for (const dish of dishes) {
+        const name = String(dish?.name || '').trim();
+        if (!name) continue;
+        await createMenuItem({
+          name,
+          nameTelugu: dish.nameTelugu?.trim() || '',
+          type: Array.isArray(dish.type) && dish.type.length > 0 ? dish.type : ['LUNCH'],
+          price: dish.price != null && Number.isFinite(Number(dish.price)) ? Number(dish.price) : undefined,
+          unit: dish.unit || 'PLATE',
+          description: dish.description || '',
+          isActive: true,
+        }).unwrap();
+        added += 1;
+      }
+      setSavedDrafts((p) => ({ ...p, [msgId]: true }));
+      showToast(`Added ${added} ${added === 1 ? 'dish' : 'dishes'} to menu!`, 'success');
+    } catch (err: any) {
+      showToast(err?.data?.error || `Added ${added} dishes before an error occurred`, 'error');
+    } finally {
+      setSavingDraftId(null);
+    }
+  };
+
   const send = async (textOverride?: string) => {
     const q = (textOverride ?? input).trim();
-    if (!q || asking) return;
-    if (!textOverride) setInput('');
-    const userMsg: ChatMessage = { id: `u_${Date.now()}`, role: 'user', text: q };
+    const img = !textOverride ? attachedImage : null;
+    if ((!q && !img) || busy) return;
+    if (!textOverride) {
+      setInput('');
+      setAttachedImage(null);
+    }
+
+    const userMsg: ChatMessage = {
+      id: `u_${Date.now()}`,
+      role: 'user',
+      text: q || (img ? `Scan this image (${SCAN_MODES.find((m) => m.key === scanMode)?.label || 'Auto'})` : ''),
+      imageUri: img?.uri,
+    };
     setMessages((prev) => [...prev, userMsg]);
     setTimeout(() => scrollRef.current?.scrollToEnd?.({ animated: true }), 60);
+
+    // Image scan flow → POST /api/agent/scan
+    if (img) {
+      try {
+        const res = await scanImage({
+          imageBase64: img.base64,
+          mimeType: img.mimeType,
+          mode: scanMode,
+          prompt: q || undefined,
+          context: {
+            role: user?.role,
+            username: user?.username,
+            summary: buildLiveSummary(),
+          },
+        }).unwrap();
+
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `a_${Date.now() + 1}`,
+            role: 'agent',
+            text: res.reply || 'Here is what I extracted from the image:',
+            live: true,
+            expenseDraft: res.expense,
+            orderDraft: res.order,
+            menuDraft: res.menuItems,
+            suggestedScreen: res.suggestedScreen,
+            action: screenAction(res.suggestedScreen),
+          },
+        ]);
+      } catch (err: any) {
+        const status = err?.status;
+        const msg =
+          status === 404
+            ? 'Image scanning backend (/api/agent/scan) is not deployed yet on skccaterers.in. Deploy it with your Gemini Vision key to turn photos into expenses, orders, and menu items.'
+            : status === 413
+            ? 'That image is too large to upload. Try taking a closer photo or picking a smaller image.'
+            : err?.data?.error || 'Could not analyze the image right now. Check your connection and try again.';
+        setMessages((prev) => [...prev, { id: `a_${Date.now() + 1}`, role: 'agent', text: msg }]);
+      }
+      setTimeout(() => scrollRef.current?.scrollToEnd?.({ animated: true }), 80);
+      return;
+    }
 
     try {
       const res = await askAgent({
@@ -711,7 +922,7 @@ const AssistantScreen = ({ navigation }: any) => {
     <View style={styles.container}>
       <ScreenHeader
         title="SKC assistant"
-        subtitle={asking ? 'Thinking…' : 'Live insights, reminders, stock & quotes'}
+        subtitle={scanning ? 'Scanning image…' : asking ? 'Thinking…' : 'AI chat, photo scan, reminders & insights'}
         onBack={() => navigation.goBack()}
         right={
           <Pressable onPress={clearChat} style={styles.clearBtn} hitSlop={8} accessibilityLabel="Clear chat">
@@ -745,7 +956,111 @@ const AssistantScreen = ({ navigation }: any) => {
                   </View>
                 )}
                 <View style={[styles.bubble, m.role === 'user' ? styles.userBubble : styles.agentBubble]}>
+                  {!!m.imageUri && (
+                    <Image source={{ uri: m.imageUri }} style={styles.msgImage} resizeMode="cover" />
+                  )}
                   <Text style={[styles.msgText, m.role === 'user' && { color: Colors.white }]}>{m.text}</Text>
+
+                  {/* Scanned Receipt → Hall Expense Confirmation Card */}
+                  {m.expenseDraft && (
+                    <View style={styles.draftCard}>
+                      <View style={styles.draftHead}>
+                        <Receipt size={14} color={Colors.primary} strokeWidth={2.2} />
+                        <Text style={styles.draftTitle}>Receipt Draft</Text>
+                        <Text style={styles.draftAmount}>{formatINR(Number(m.expenseDraft.amount || 0))}</Text>
+                      </View>
+                      {!!m.expenseDraft.vendor && <Text style={styles.draftMeta}>Vendor: {m.expenseDraft.vendor}</Text>}
+                      {!!m.expenseDraft.category && <Text style={styles.draftMeta}>Category: {m.expenseDraft.category}</Text>}
+                      {!!m.expenseDraft.date && <Text style={styles.draftMeta}>Date: {m.expenseDraft.date}</Text>}
+                      {Array.isArray(m.expenseDraft.items) && m.expenseDraft.items.length > 0 && (
+                        <Text style={styles.draftMeta} numberOfLines={3}>
+                          Items: {m.expenseDraft.items.map((i) => i.name).join(', ')}
+                        </Text>
+                      )}
+                      {(canLogHallExpense || canExpenses) && (
+                        <Pressable
+                          onPress={() => saveExpenseDraft(m.id, m.expenseDraft!)}
+                          disabled={!!savedDrafts[m.id] || savingDraftId === m.id}
+                          style={[styles.draftBtn, savedDrafts[m.id] && styles.draftBtnDone]}
+                        >
+                          {savingDraftId === m.id ? (
+                            <ActivityIndicator size="small" color={Colors.white} />
+                          ) : savedDrafts[m.id] ? (
+                            <>
+                              <CheckCircle2 size={14} color={Colors.white} strokeWidth={2.2} />
+                              <Text style={styles.draftBtnText}>Expense saved</Text>
+                            </>
+                          ) : (
+                            <Text style={styles.draftBtnText}>Save expense</Text>
+                          )}
+                        </Pressable>
+                      )}
+                    </View>
+                  )}
+
+                  {/* Scanned Order Note Card */}
+                  {m.orderDraft && (
+                    <View style={styles.draftCard}>
+                      <View style={styles.draftHead}>
+                        <ClipboardList size={14} color={Colors.primary} strokeWidth={2.2} />
+                        <Text style={styles.draftTitle}>Order Draft</Text>
+                      </View>
+                      {!!m.orderDraft.customerName && <Text style={styles.draftMeta}>Client: {m.orderDraft.customerName}</Text>}
+                      {!!m.orderDraft.eventName && <Text style={styles.draftMeta}>Event: {m.orderDraft.eventName}</Text>}
+                      {!!m.orderDraft.eventDate && <Text style={styles.draftMeta}>Date: {m.orderDraft.eventDate}</Text>}
+                      {!!m.orderDraft.venue && <Text style={styles.draftMeta}>Venue: {m.orderDraft.venue}</Text>}
+                      {!!m.orderDraft.guests && <Text style={styles.draftMeta}>Guests: {m.orderDraft.guests}</Text>}
+                      {Array.isArray(m.orderDraft.dishes) && m.orderDraft.dishes.length > 0 && (
+                        <Text style={styles.draftMeta}>Dishes: {m.orderDraft.dishes.join(', ')}</Text>
+                      )}
+                      {canCreateOrder && (
+                        <Pressable
+                          onPress={() => navigation.navigate('NewOrder')}
+                          style={styles.draftBtn}
+                        >
+                          <Text style={styles.draftBtnText}>Open New Order</Text>
+                          <ArrowRight size={13} color={Colors.white} strokeWidth={2.2} />
+                        </Pressable>
+                      )}
+                    </View>
+                  )}
+
+                  {/* Scanned Menu Card → Add Dishes Card */}
+                  {Array.isArray(m.menuDraft) && m.menuDraft.length > 0 && (
+                    <View style={styles.draftCard}>
+                      <View style={styles.draftHead}>
+                        <UtensilsCrossed size={14} color={Colors.primary} strokeWidth={2.2} />
+                        <Text style={styles.draftTitle}>{m.menuDraft.length} Menu {m.menuDraft.length === 1 ? 'Dish' : 'Dishes'}</Text>
+                      </View>
+                      {m.menuDraft.slice(0, 8).map((d, idx) => (
+                        <Text key={idx} style={styles.draftMeta} numberOfLines={1}>
+                          • {d.name}{d.price != null ? ` — ${formatINR(Number(d.price))}` : ''}
+                        </Text>
+                      ))}
+                      {m.menuDraft.length > 8 && (
+                        <Text style={styles.draftMeta}>+{m.menuDraft.length - 8} more dishes</Text>
+                      )}
+                      {canMenu && (
+                        <Pressable
+                          onPress={() => saveMenuDraft(m.id, m.menuDraft!)}
+                          disabled={!!savedDrafts[m.id] || savingDraftId === m.id}
+                          style={[styles.draftBtn, savedDrafts[m.id] && styles.draftBtnDone]}
+                        >
+                          {savingDraftId === m.id ? (
+                            <ActivityIndicator size="small" color={Colors.white} />
+                          ) : savedDrafts[m.id] ? (
+                            <>
+                              <CheckCircle2 size={14} color={Colors.white} strokeWidth={2.2} />
+                              <Text style={styles.draftBtnText}>Added to menu</Text>
+                            </>
+                          ) : (
+                            <Text style={styles.draftBtnText}>Add {m.menuDraft.length} to menu</Text>
+                          )}
+                        </Pressable>
+                      )}
+                    </View>
+                  )}
+
                   {resolvedAction && (
                     <Pressable
                       onPress={resolvedAction.onPress}
@@ -768,7 +1083,7 @@ const AssistantScreen = ({ navigation }: any) => {
             );
           })}
 
-          {asking && (
+          {busy && (
             <View style={[styles.bubbleWrap, styles.agentWrap]}>
               <View style={styles.agentBadge}>
                 <Sparkles size={11} color={Colors.secondary} strokeWidth={2.2} />
@@ -776,38 +1091,87 @@ const AssistantScreen = ({ navigation }: any) => {
               </View>
               <View style={[styles.bubble, styles.agentBubble, { flexDirection: 'row', alignItems: 'center', gap: 8 }]}>
                 <ActivityIndicator size="small" color={Colors.primary} />
-                <Text style={[styles.msgText, { color: Colors.textSecondary }]}>Thinking…</Text>
+                <Text style={[styles.msgText, { color: Colors.textSecondary }]}>
+                  {scanning ? 'Reading image…' : 'Thinking…'}
+                </Text>
               </View>
             </View>
           )}
         </ScrollView>
 
         <View style={[styles.composerWrap, { paddingBottom: Math.max(insets.bottom, 10) }]}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.promptRow}>
-            {prompts.map((p) => (
-              <Pressable key={p} onPress={() => send(p)} disabled={asking} style={({ pressed }) => [styles.promptChip, pressed && { backgroundColor: Colors.primaryLight }, asking && { opacity: 0.5 }]}>
-                <Text style={styles.promptText}>{p}</Text>
-              </Pressable>
-            ))}
-          </ScrollView>
+          {attachedImage && (
+            <View style={styles.attachPreviewWrap}>
+              <View style={styles.attachThumbBox}>
+                <Image source={{ uri: attachedImage.uri }} style={styles.attachThumb} />
+                <Pressable
+                  onPress={() => setAttachedImage(null)}
+                  style={styles.attachRemove}
+                  accessibilityLabel="Remove image"
+                >
+                  <X size={12} color={Colors.white} strokeWidth={2.5} />
+                </Pressable>
+              </View>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.modeRow}>
+                {SCAN_MODES.map((m) => {
+                  const active = scanMode === m.key;
+                  return (
+                    <Pressable
+                      key={m.key}
+                      onPress={() => setScanMode(m.key)}
+                      style={[styles.modeChip, active && styles.modeChipActive]}
+                    >
+                      <Text style={[styles.modeText, active && styles.modeTextActive]}>{m.label}</Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </View>
+          )}
+
+          {!attachedImage && (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.promptRow}>
+              {prompts.map((p) => (
+                <Pressable key={p} onPress={() => send(p)} disabled={busy} style={({ pressed }) => [styles.promptChip, pressed && { backgroundColor: Colors.primaryLight }, busy && { opacity: 0.5 }]}>
+                  <Text style={styles.promptText}>{p}</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          )}
 
           <View style={styles.inputRow}>
+            <Pressable
+              onPress={() => pickImage('camera')}
+              disabled={busy}
+              style={[styles.mediaBtn, busy && { opacity: 0.45 }]}
+              accessibilityLabel="Take photo to scan"
+            >
+              <Camera size={18} color={Colors.primary} strokeWidth={2} />
+            </Pressable>
+            <Pressable
+              onPress={() => pickImage('gallery')}
+              disabled={busy}
+              style={[styles.mediaBtn, busy && { opacity: 0.45 }]}
+              accessibilityLabel="Pick photo from gallery"
+            >
+              <ImageIcon size={18} color={Colors.primary} strokeWidth={2} />
+            </Pressable>
             <TextInput
               style={styles.input}
               value={input}
               onChangeText={setInput}
-              placeholder="Ask about profit, dues, stock, dishes, customers…"
+              placeholder={attachedImage ? 'Add a note (optional) & tap send…' : 'Ask or attach a photo…'}
               placeholderTextColor={Colors.textTertiary}
               returnKeyType="send"
               onSubmitEditing={() => send()}
             />
             <Pressable
               onPress={() => send()}
-              style={[styles.sendBtn, (!input.trim() || asking) && { opacity: 0.45 }]}
-              disabled={!input.trim() || asking}
+              style={[styles.sendBtn, ((!input.trim() && !attachedImage) || busy) && { opacity: 0.45 }]}
+              disabled={(!input.trim() && !attachedImage) || busy}
               accessibilityLabel="Send"
             >
-              {asking ? (
+              {busy ? (
                 <ActivityIndicator size="small" color={Colors.white} />
               ) : (
                 <Send size={16} color={Colors.white} strokeWidth={2.2} />
@@ -892,6 +1256,87 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  mediaBtn: {
+    width: 38,
+    height: 42,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    backgroundColor: Colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  msgImage: {
+    width: 210,
+    height: 150,
+    borderRadius: Radii.sm,
+    marginBottom: 8,
+  },
+  attachPreviewWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: Spacing.screen,
+    paddingBottom: 8,
+  },
+  attachThumbBox: {
+    position: 'relative',
+    width: 52,
+    height: 52,
+    borderRadius: Radii.sm,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: Colors.primary,
+  },
+  attachThumb: { width: '100%', height: '100%' },
+  attachRemove: {
+    position: 'absolute',
+    top: 2,
+    right: 2,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: 'rgba(0,0,0,0.68)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modeRow: { gap: 6, alignItems: 'center' },
+  modeChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    backgroundColor: Colors.surfaceSubtle,
+  },
+  modeChipActive: { backgroundColor: Colors.primaryLight, borderColor: Colors.primary },
+  modeText: { fontFamily: Fonts.medium, fontSize: 11.5, color: Colors.textSecondary },
+  modeTextActive: { color: Colors.primary, fontFamily: Fonts.semiBold },
+  draftCard: {
+    marginTop: 10,
+    padding: 10,
+    borderRadius: Radii.sm,
+    borderWidth: 1,
+    borderColor: Colors.borderGold,
+    backgroundColor: '#FCF7EE',
+    gap: 4,
+  },
+  draftHead: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 2 },
+  draftTitle: { fontFamily: Fonts.bold, fontSize: 12, color: Colors.primary, flex: 1 },
+  draftAmount: { fontFamily: Fonts.bold, fontSize: 13.5, color: Colors.text, ...TabularNums },
+  draftMeta: { fontFamily: Fonts.regular, fontSize: 12, color: Colors.textSecondary, lineHeight: 16.5 },
+  draftBtn: {
+    marginTop: 6,
+    height: 36,
+    borderRadius: Radii.sm,
+    backgroundColor: Colors.primary,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  draftBtnDone: { backgroundColor: Colors.success },
+  draftBtnText: { fontFamily: Fonts.semiBold, fontSize: 12.5, color: Colors.white },
 });
 
 export default AssistantScreen;
