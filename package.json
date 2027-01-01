@@ -6,7 +6,8 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "web": "expo start --web",
-    "update": "eas update --channel production --environment production"
+    "update": "eas update --channel production --environment production",
+    "get-apk": "node scripts/download-apk.mjs"
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "2.2.0",
