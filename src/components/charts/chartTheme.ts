@@ -33,9 +33,9 @@ export const BAR_MAX = 24;
 export const BAR_RADIUS = 4;
 export const SERIES_GAP = 2;
 
-/** Rounded "nice" axis step: 1, 2, 2.5, 5 × 10^n. */
+/** Rounded "nice" axis step: 1, 2, 2.5, 5 × 10^n (avoids duplicate integer tick labels on tiny values). */
 export const niceTicks = (max: number, count = 4): number[] => {
-  if (!(max > 0)) return [0, 1];
+  if (!(max > 0) || !Number.isFinite(max)) return [0, 1];
   const raw = max / count;
   const pow = Math.pow(10, Math.floor(Math.log10(raw)));
   const step = [1, 2, 2.5, 5, 10].map((m) => m * pow).find((s) => s >= raw) || 10 * pow;
@@ -45,8 +45,12 @@ export const niceTicks = (max: number, count = 4): number[] => {
   return ticks;
 };
 
-/** Compact rupee tick: ₹0, ₹500, ₹20K, ₹1.5L, ₹1.2Cr */
-export const formatTick = (v: number) => (v === 0 ? '₹0' : formatINRCompact(v));
+/** Compact rupee tick: ₹0, ₹0.5, ₹500, ₹20K, ₹1.5L, ₹1.2Cr */
+export const formatTick = (v: number) => {
+  if (!Number.isFinite(v) || v === 0) return '₹0';
+  if (Math.abs(v) < 1000 && !Number.isInteger(v)) return `₹${Number(v.toFixed(2))}`;
+  return formatINRCompact(v);
+};
 
 /**
  * Path for a bar with 4px rounded data-end and a square baseline end.

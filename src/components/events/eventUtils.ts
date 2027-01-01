@@ -144,12 +144,35 @@ export const getOrderSessions = (order: any): MealSession[] => {
     });
 };
 
+const timeMinutes = (value?: string | null): number => {
+  if (!value) return 24 * 60;
+  const s = String(value).trim();
+  const m = s.match(/^(\d{1,2})(?::(\d{2}))?(?::\d{2})?\s*(AM|PM)?$/i);
+  if (!m) return 24 * 60;
+  let h = parseInt(m[1], 10);
+  const min = m[2] ? parseInt(m[2], 10) : 0;
+  const ampm = m[3]?.toUpperCase();
+  if (ampm === 'PM' && h < 12) h += 12;
+  if (ampm === 'AM' && h === 12) h = 0;
+  if (h > 23 || min > 59) return 24 * 60;
+  return h * 60 + min;
+};
+
+const compareTimes = (a?: string | null, b?: string | null) => {
+  const ma = timeMinutes(a);
+  const mb = timeMinutes(b);
+  if (ma !== mb) return ma - mb;
+  if (!a && b) return 1;
+  if (a && !b) return -1;
+  return String(a || '').localeCompare(String(b || ''));
+};
+
 export const sortSessions = <T extends { type: string; time?: string }>(list: T[]) =>
   [...list].sort((a, b) => {
     const pa = mealPriority(a.type);
     const pb = mealPriority(b.type);
     if (pa !== pb) return pa - pb;
-    return String(a.time || '').localeCompare(String(b.time || ''));
+    return compareTimes(a.time, b.time);
   });
 
 /* ------------------------------------------------------------------ */
@@ -221,7 +244,7 @@ export const buildCalendarEntries = (orders: any[]): CalendarEntry[] => {
     const pa = mealPriority(a.sessions[0]?.type);
     const pb = mealPriority(b.sessions[0]?.type);
     if (pa !== pb) return pa - pb;
-    return a.sortTime.localeCompare(b.sortTime);
+    return compareTimes(a.sortTime, b.sortTime);
   });
 };
 
@@ -278,11 +301,12 @@ export type PrepSheet = {
 
 const sortPrepItems = (items: PrepItem[]) =>
   items.sort((a, b) => {
+    if (b.totalPlates !== a.totalPlates) return b.totalPlates - a.totalPlates;
     if (b.totalQuantity !== a.totalQuantity) return b.totalQuantity - a.totalQuantity;
     return a.name.localeCompare(b.name);
   });
 
-const addLine = (map: Map<string, PrepItem>, item: any, line: PrepOrderLine) => {
+const addLine = (map: Map<string, PrepItem>, item: any, line: PrepOrderLine, sessionKey: string, countedDishSessions: Set<string>) => {
   const menuItem = item.menuItem || {};
   const id = menuItem.id || item.menuItemId || item.name || 'unknown';
   let entry = map.get(id);
@@ -300,7 +324,11 @@ const addLine = (map: Map<string, PrepItem>, item: any, line: PrepOrderLine) => 
     map.set(id, entry);
   }
   entry.totalQuantity += line.quantity;
-  entry.totalPlates += line.plates;
+  const dishSessionId = `${id}::${line.orderId}::${sessionKey}`;
+  if (!countedDishSessions.has(dishSessionId)) {
+    countedDishSessions.add(dishSessionId);
+    entry.totalPlates += line.plates;
+  }
   entry.orders.push(line);
 };
 
@@ -316,6 +344,8 @@ export const buildPrepSheet = (orders: any[], dateKey: string, opts: { includeQu
   const allItems = new Map<string, PrepItem>();
   const orderIds = new Set<string>();
   const countedSessions = new Set<string>();
+  const countedMealDishSessions = new Set<string>();
+  const countedAllDishSessions = new Set<string>();
   let totalPlates = 0;
 
   (orders || []).forEach((order) => {
@@ -329,7 +359,7 @@ export const buildPrepSheet = (orders: any[], dateKey: string, opts: { includeQu
     (order.items || []).forEach((item: any) => {
       const sessionKey = item.mealType || 'other';
       const session = sessionByKey.get(sessionKey);
-      if (session?.isRetail) return;
+      if (session?.isRetail || String(sessionKey).trim().toLowerCase() === 'saree') return;
       const itemDateKey = session?.dateKey || orderDateKey;
       if (itemDateKey !== dateKey) return;
 
@@ -380,17 +410,17 @@ export const buildPrepSheet = (orders: any[], dateKey: string, opts: { includeQu
         totalPlates += plates;
       }
       orderIds.add(order.id);
-      addLine(group.itemMap, item, line);
-      addLine(allItems, item, line);
+      addLine(group.itemMap, item, line, sessionKey, countedMealDishSessions);
+      addLine(allItems, item, line, sessionKey, countedAllDishSessions);
     });
   });
 
   const mealList = sortSessions(
     Array.from(meals.values()).map(({ meal, itemMap }) => ({
       ...meal,
-      time: meal.events.map((e) => e.time).filter(Boolean).sort()[0] || '',
+      time: meal.events.map((e) => e.time).filter(Boolean).sort(compareTimes)[0] || '',
       items: sortPrepItems(Array.from(itemMap.values())),
-      events: [...meal.events].sort((a, b) => String(a.time).localeCompare(String(b.time))),
+      events: [...meal.events].sort((a, b) => compareTimes(a.time, b.time)),
     }))
   ).map(({ time: _time, ...meal }) => meal);
 

@@ -24,7 +24,7 @@ export const dashboardApi = apiSlice.injectEndpoints({
   endpoints: (builder) => ({
     getMobileDashboard: builder.query<DashboardData, void>({
       query: () => 'mobile/dashboard',
-      providesTags: ['Order', 'Customer', 'Stock'],
+      providesTags: ['Order', 'Customer', 'Stock', 'Product', 'Alert'],
     }),
   }),
 });

@@ -198,11 +198,20 @@ const OrdersScreen = ({ navigation, route }: any) => {
         if (custId !== selectedCustomerId) return false;
       }
 
-      // 3. Exact Event Date Filter
+      // 3. Exact Event Date Filter (timezone-safe local YYYY-MM-DD)
       if (selectedDate) {
         const dateVal = (order as any).eventDate || order.createdAt;
         if (!dateVal) return false;
-        const orderDateStr = new Date(dateVal).toISOString().split('T')[0];
+        const s = String(dateVal).trim();
+        const lit = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:$|T00:00(?::00(?:\.0+)?)?(?:Z|[+-]00:?00)?$)/);
+        let orderDateStr = '';
+        if (lit) {
+          orderDateStr = `${lit[1]}-${lit[2]}-${lit[3]}`;
+        } else {
+          const parsed = new Date(s);
+          if (isNaN(parsed.getTime())) return false;
+          orderDateStr = `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}-${String(parsed.getDate()).padStart(2, '0')}`;
+        }
         if (orderDateStr !== selectedDate) return false;
       }
 
@@ -219,20 +228,21 @@ const OrdersScreen = ({ navigation, route }: any) => {
       }
 
       // 5. Month & Year Filter (if exact date is not picked)
-      if (!selectedDate) {
+      if (!selectedDate && (selectedMonth > 0 || selectedYear > 0)) {
         const dateVal = (order as any).eventDate || order.createdAt;
-        if (dateVal) {
-          const eventDate = new Date(dateVal);
-          if (selectedMonth > 0 && (eventDate.getMonth() + 1) !== selectedMonth) return false;
-          if (selectedYear > 0 && eventDate.getFullYear() !== selectedYear) return false;
-        }
+        if (!dateVal) return false;
+        const eventDate = new Date(dateVal);
+        if (isNaN(eventDate.getTime())) return false;
+        if (selectedMonth > 0 && (eventDate.getMonth() + 1) !== selectedMonth) return false;
+        if (selectedYear > 0 && eventDate.getFullYear() !== selectedYear) return false;
       }
 
       // 6. Payment Status Filter
       if (paymentFilter !== 'ALL') {
         const total = Number(order.totalAmount || 0);
         const advance = Number((order as any).advancePaid || 0);
-        const remaining = Number((order as any).remainingAmount || Math.max(0, total - advance));
+        const rawRemaining = (order as any).remainingAmount;
+        const remaining = rawRemaining != null ? Math.max(0, Number(rawRemaining)) : Math.max(0, total - advance);
 
         if (paymentFilter === 'PAID') {
           if (remaining > 0 || total === 0) return false;
@@ -342,7 +352,8 @@ const OrdersScreen = ({ navigation, route }: any) => {
     const advance = Number((item as any).advancePaid || 0);
     const due = Number((item as any).remainingAmount ?? Math.max(0, total - advance));
     const paidPct = total > 0 ? Math.min(1, advance / total) : 0;
-    const itemNames = item.items.map((i: any) => i.menuItem?.name || i.name || 'Item').join(', ');
+    const safeItems = Array.isArray(item.items) ? item.items : [];
+    const itemNames = safeItems.map((i: any) => i.menuItem?.name || i.name || 'Item').join(', ');
 
     return (
       <PressableScale
@@ -376,7 +387,7 @@ const OrdersScreen = ({ navigation, route }: any) => {
             <UtensilsCrossed size={14} color={Colors.textTertiary} />
             <Text style={styles.detailText} numberOfLines={1}>
               <Text style={{ fontWeight: '700', color: Colors.text }}>
-                {item.items.length} {item.items.length === 1 ? 'item' : 'items'}
+                {safeItems.length} {safeItems.length === 1 ? 'item' : 'items'}
               </Text>
               {itemNames ? ` · ${itemNames}` : ''}
             </Text>
@@ -561,7 +572,8 @@ const OrdersScreen = ({ navigation, route }: any) => {
             onChange={(event: any, date?: Date) => {
               setShowDatePicker(false);
               if (date && event.type !== 'dismissed') {
-                setSelectedDate(date.toISOString().split('T')[0]);
+                const localKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+                setSelectedDate(localKey);
               }
             }}
           />
@@ -569,11 +581,19 @@ const OrdersScreen = ({ navigation, route }: any) => {
 
         <Text style={styles.filterGroupLabel}>Month & year</Text>
         <View style={styles.yearRow}>
-          <Pressable onPress={() => setSelectedYear((y) => y - 1)} style={styles.yearNavBtn} hitSlop={8}>
+          <Pressable
+            onPress={() => setSelectedYear((y) => (y === 0 ? new Date().getFullYear() - 1 : y - 1))}
+            style={styles.yearNavBtn}
+            hitSlop={8}
+          >
             <ChevronLeft size={16} color={Colors.text} />
           </Pressable>
-          <Text style={styles.yearNavText}>{selectedYear}</Text>
-          <Pressable onPress={() => setSelectedYear((y) => y + 1)} style={styles.yearNavBtn} hitSlop={8}>
+          <Text style={styles.yearNavText}>{selectedYear === 0 ? 'All years' : selectedYear}</Text>
+          <Pressable
+            onPress={() => setSelectedYear((y) => (y === 0 ? new Date().getFullYear() : y + 1))}
+            style={styles.yearNavBtn}
+            hitSlop={8}
+          >
             <ChevronRight size={16} color={Colors.text} />
           </Pressable>
         </View>

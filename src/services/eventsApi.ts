@@ -47,7 +47,7 @@ export const eventsApi = apiSlice.injectEndpoints({
         const data = response?.data ?? response;
         return Array.isArray(data) ? data : [];
       },
-      providesTags: (_result, _error, date) => [{ type: 'KitchenPrep', id: date || 'ALL' }, 'Order'],
+      providesTags: (_result, _error, date) => [{ type: 'KitchenPrep', id: date || 'ALL' }, 'Order', 'Product'],
     }),
   }),
 });

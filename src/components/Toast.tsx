@@ -4,13 +4,12 @@ import {
   Text,
   StyleSheet,
   Animated,
-  Dimensions,
-  SafeAreaView,
-  Platform,
-  Image
+  useWindowDimensions,
+  Image,
 } from 'react-native';
-import { CheckCircle2, AlertCircle, Info, X } from 'lucide-react-native';
-import { Colors, Shadows } from '../theme/colors';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { CheckCircle2, AlertCircle, Info } from 'lucide-react-native';
+import { Shadows } from '../theme/colors';
 
 const LOGO = require('../assets/icon.png');
 
@@ -23,11 +22,24 @@ interface ToastContextType {
 const ToastContext = createContext<ToastContextType>({} as ToastContextType);
 
 export const ToastProvider = ({ children }: { children: React.ReactNode }) => {
+  const { width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const [toast, setToast] = useState<{ message: string; type: ToastType } | null>(null);
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const slideAnim = useRef(new Animated.Value(-100)).current;
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toastIdRef = useRef(0);
 
-  const hideToast = useCallback(() => {
+  const clearTimer = useCallback(() => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => () => clearTimer(), [clearTimer]);
+
+  const hideToast = useCallback((id: number) => {
     Animated.parallel([
       Animated.timing(fadeAnim, {
         toValue: 0,
@@ -39,40 +51,47 @@ export const ToastProvider = ({ children }: { children: React.ReactNode }) => {
         duration: 300,
         useNativeDriver: true,
       }),
-    ]).start(() => setToast(null));
+    ]).start(({ finished }) => {
+      if (finished && toastIdRef.current === id) setToast(null);
+    });
   }, [fadeAnim, slideAnim]);
 
   const showToast = useCallback((message: string, type: ToastType = 'success') => {
+    clearTimer();
+    const id = ++toastIdRef.current;
+    fadeAnim.stopAnimation();
+    slideAnim.stopAnimation();
     setToast({ message, type });
-    
+
     Animated.parallel([
       Animated.timing(fadeAnim, {
         toValue: 1,
-        duration: 400,
+        duration: 300,
         useNativeDriver: true,
       }),
       Animated.timing(slideAnim, {
-        toValue: 20,
-        duration: 400,
+        toValue: 12,
+        duration: 300,
         useNativeDriver: true,
       }),
     ]).start();
 
-    setTimeout(() => {
-      hideToast();
+    timerRef.current = setTimeout(() => {
+      hideToast(id);
     }, 3500);
-  }, [fadeAnim, slideAnim, hideToast]);
+  }, [clearTimer, fadeAnim, slideAnim, hideToast]);
 
   return (
     <ToastContext.Provider value={{ showToast }}>
       {children}
       {toast && (
-        <SafeAreaView style={styles.toastWrapper}>
+        <View style={[styles.toastWrapper, { paddingTop: insets.top }]}>
           <Animated.View
             style={[
               styles.toastContainer,
               Shadows.medium,
               {
+                width: Math.max(200, width - 40),
                 opacity: fadeAnim,
                 transform: [{ translateY: slideAnim }],
                 backgroundColor: toast.type === 'success' ? '#10B981' : toast.type === 'error' ? '#EF4444' : '#3B82F6',
@@ -88,9 +107,10 @@ export const ToastProvider = ({ children }: { children: React.ReactNode }) => {
             <View style={styles.typeIndicator}>
                {toast.type === 'success' && <CheckCircle2 size={16} color="#FFF" />}
                {toast.type === 'error' && <AlertCircle size={16} color="#FFF" />}
+               {toast.type === 'info' && <Info size={16} color="#FFF" />}
             </View>
           </Animated.View>
-        </SafeAreaView>
+        </View>
       )}
     </ToastContext.Provider>
   );
@@ -111,10 +131,8 @@ const styles = StyleSheet.create({
   toastContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    width: Dimensions.get('window').width - 40,
     padding: 16,
     borderRadius: 20,
-    marginTop: Platform.OS === 'ios' ? 0 : 40,
   },
   iconArea: {
     marginRight: 12,

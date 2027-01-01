@@ -34,7 +34,7 @@ import {
 const EnquiryDetailScreen = ({ route, navigation }: any) => {
   const initial: Enquiry | undefined = route.params?.enquiry;
   const { user } = useAuth();
-  const canCreateOrder = hasPermission(user?.role, Permissions.VIEW_ORDERS_TAB);
+  const canCreateOrder = hasPermission(user?.role, Permissions.CREATE_ORDER);
 
   // There is no GET /api/enquiry/:id — read the fresh copy from the list cache (falls back to the param).
   const { fresh, isFetching, refetch } = useListEnquiriesQuery(undefined, {

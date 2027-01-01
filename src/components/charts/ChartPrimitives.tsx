@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { View, Text, StyleSheet, Pressable, LayoutChangeEvent, GestureResponderEvent } from 'react-native';
 import { G, Line, Text as SvgText } from 'react-native-svg';
 import { ChevronDown, ChevronUp, Table2 } from 'lucide-react-native';
@@ -24,14 +24,15 @@ export const useWidth = () => {
 
 /** Shared y-scale + horizontal geometry for column / line charts. */
 export const yScale = (max: number, width: number, plotHeight: number) => {
-  const ticks = niceTicks(max, 4);
+  const safeMax = Number.isFinite(max) ? max : 0;
+  const ticks = niceTicks(safeMax, 4);
   const top = ticks[ticks.length - 1] || 1;
   const longest = ticks.reduce((m, t) => Math.max(m, formatTick(t).length), 0);
   const axisW = Math.max(30, Math.round(longest * 6.4) + 8);
   const plotLeft = axisW;
   const plotW = Math.max(1, width - plotLeft);
   const baseY = PLOT_TOP + plotHeight;
-  const y = (v: number) => baseY - (Math.max(0, v) / top) * plotHeight;
+  const y = (v: number) => baseY - (Math.max(0, Number.isFinite(v) ? v : 0) / top) * plotHeight;
   return { ticks, top, axisW, plotLeft, plotW, baseY, y };
 };
 
@@ -118,10 +119,21 @@ export const TouchLayer = ({
   /** `isStart` is true for the initial touch (lets callers toggle off on a repeat tap). */
   onIndex: (i: number, isStart: boolean) => void;
 }) => {
+  const startRef = useRef<{ index: number; x: number } | null>(null);
   const pick = (e: GestureResponderEvent, isStart: boolean) => {
     const x = e.nativeEvent.locationX;
     const i = Math.min(count - 1, Math.max(0, Math.floor((x / width) * count)));
-    onIndex(i, isStart);
+    if (isStart) {
+      startRef.current = { index: i, x };
+      onIndex(i, true);
+      return;
+    }
+    // Ignore tiny finger jitter on the same bar so tap-to-deselect sticks.
+    if (startRef.current && i === startRef.current.index && Math.abs(x - startRef.current.x) < 8) {
+      return;
+    }
+    startRef.current = null;
+    onIndex(i, false);
   };
   return (
     <View
@@ -129,6 +141,9 @@ export const TouchLayer = ({
       onStartShouldSetResponder={() => true}
       onResponderGrant={(e) => pick(e, true)}
       onResponderMove={(e) => pick(e, false)}
+      onResponderRelease={() => {
+        startRef.current = null;
+      }}
       onResponderTerminationRequest={() => true}
     />
   );

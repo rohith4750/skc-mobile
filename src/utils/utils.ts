@@ -1,17 +1,27 @@
 export function formatCurrency(amount: number): string {
+  const n = Number(amount);
   return new Intl.NumberFormat("en-IN", {
     style: "currency",
     currency: "INR",
     maximumFractionDigits: 0,
-  }).format(amount);
+  }).format(Number.isFinite(n) ? n : 0);
 }
+
+const parseLocalDate = (date: string | Date): Date | null => {
+  if (!date) return null;
+  if (date instanceof Date) return isNaN(date.getTime()) ? null : date;
+  const s = String(date).trim();
+  const literal = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:$|T00:00(?::00(?:\.0+)?)?(?:Z|[+-]00:?00)?$)/);
+  if (literal) return new Date(Number(literal[1]), Number(literal[2]) - 1, Number(literal[3]));
+  const d = new Date(s);
+  return isNaN(d.getTime()) ? null : d;
+};
 
 export function formatDate(date: string | Date): string {
   if (!date) return "";
-  const d = new Date(date);
-  if (isNaN(d.getTime())) return String(date);
-  
-  // Timezone-safe local formatting
+  const d = parseLocalDate(date);
+  if (!d) return "";
+
   return d.toLocaleDateString("en-IN", {
     year: "numeric",
     month: "long",
@@ -21,8 +31,8 @@ export function formatDate(date: string | Date): string {
 
 export function formatDateTime(date: string | Date): string {
   if (!date) return "";
-  const d = new Date(date);
-  if (isNaN(d.getTime())) return String(date);
+  const d = parseLocalDate(date);
+  if (!d) return "";
 
   return d.toLocaleString("en-IN", {
     year: "numeric",
@@ -50,23 +60,19 @@ export function sanitizeMealLabel(label: string): string {
 
   // Strip tracking suffixes like session_NAME_serial
   if (workingLabel.startsWith("session_")) {
-    const parts = workingLabel.split("_");
-    if (parts.length > 1 && parts[1] !== "merged") {
-      workingLabel = parts[1];
-    } else {
-      workingLabel = "Meal";
-    }
+    workingLabel = workingLabel.slice("session_".length);
   }
 
   // Handle merged suffixes
-  if (workingLabel.toLowerCase().includes("_merged")) {
-    workingLabel = workingLabel.split("_")[0];
-  }
+  workingLabel = workingLabel.replace(/_merged.*$/i, "");
 
-  const cleanLabel = workingLabel.split("_")[0];
-  // If still too long, it's likely a technical ID
-  if (cleanLabel.length > 20) return "Meal";
+  // Drop trailing numeric serial suffixes like _1, _2, _1700000000
+  const cleanLabel = workingLabel.replace(/_\d+$/, "").replace(/_/g, " ").trim();
+  if (!cleanLabel || cleanLabel.length > 24) return "Meal";
 
-  // Capitalize for consistent display
-  return cleanLabel.charAt(0).toUpperCase() + cleanLabel.slice(1).toLowerCase();
+  // Capitalize each word for consistent display
+  return cleanLabel
+    .split(/\s+/)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+    .join(" ");
 }

@@ -1,8 +1,7 @@
 /**
  * Client-side mirror of the permission rules in the backend's /api/users handlers.
  *
- * Important: apiSlice signs the user out on ANY 403, so the UI must never send a request the
- * backend would reject with 403. Every action is gated with these helpers first.
+ * Keeps the UI aligned with role boundaries so unauthorized actions are hidden before sending.
  */
 import { APP_USER_ROLES, AppUserRole } from '../../services/teamApi';
 
@@ -23,15 +22,18 @@ export const canCreateUsers = (currentRole?: string | null) => {
 export const assignableRoles = (currentRole?: string | null): AppUserRole[] => {
   const r = normalizeRole(currentRole);
   if (r === 'transport_admin') return ['transport'];
-  if (r === 'super_admin' || r === 'admin') return [...APP_USER_ROLES];
+  if (r === 'admin') return APP_USER_ROLES.filter((role) => role !== 'super_admin');
+  if (r === 'super_admin') return [...APP_USER_ROLES];
   return [];
 };
 
-/** PUT /users/:id — transport_admin only on transport users; admin & super_admin on anyone. */
+/** PUT /users/:id — transport_admin only on transport users; admin cannot edit super_admins. */
 export const canEditUser = (currentRole: string | null | undefined, target: { role?: string }) => {
   const r = normalizeRole(currentRole);
-  if (r === 'super_admin' || r === 'admin') return true;
-  if (r === 'transport_admin') return normalizeRole(target.role) === 'transport';
+  const t = normalizeRole(target.role);
+  if (r === 'super_admin') return true;
+  if (r === 'admin') return t !== 'super_admin';
+  if (r === 'transport_admin') return t === 'transport';
   return false;
 };
 

@@ -49,34 +49,41 @@ const ColumnChart = ({
   const n = categories.length;
   const catKey = categories.map((c) => c.longLabel).join('|');
   useEffect(() => setSelected(null), [catKey]);
+  // Guard during the render where categories shrinks before the reset effect runs.
+  const active = selected !== null && selected < n ? selected : null;
 
-  const max = useMemo(() => Math.max(0, ...series.flatMap((s) => s.values)), [series]);
+  const max = useMemo(
+    () => Math.max(0, ...series.flatMap((s) => s.values.map((v) => (Number.isFinite(v) ? v : 0)))),
+    [series]
+  );
   const scale = yScale(max, width, plotHeight);
   const slot = scale.plotW / Math.max(1, n);
-  const k = series.length;
-  const barW = Math.max(3, Math.min(BAR_MAX, (slot * 0.72 - (k - 1) * SERIES_GAP) / k));
+  const k = Math.max(1, series.length);
+  const rawBarW = (slot * 0.72 - (k - 1) * SERIES_GAP) / k;
+  const maxBarW = Math.max(1, (slot - (k - 1) * SERIES_GAP) / k);
+  const barW = Math.min(BAR_MAX, maxBarW, Math.max(1, rawBarW));
   const groupW = k * barW + (k - 1) * SERIES_GAP;
   const svgH = PLOT_TOP + plotHeight + X_BAND;
 
   const readoutRows: ReadoutRow[] | undefined =
-    selected !== null
+    active !== null
       ? [
-          ...series.map((s) => ({ name: s.name, value: formatValue(s.values[selected] || 0), color: s.color })),
-          ...(extraRows ? extraRows(selected) : []),
+          ...series.map((s) => ({ name: s.name, value: formatValue(Number.isFinite(s.values[active]) ? s.values[active] : 0), color: s.color })),
+          ...(extraRows ? extraRows(active) : []),
         ]
       : undefined;
 
   return (
     <View>
-      {k > 1 && <Legend items={series.map((s) => ({ name: s.name, color: s.color }))} />}
-      <Readout title={selected !== null ? categories[selected]?.longLabel : undefined} rows={readoutRows} hint={hint} />
+      {series.length > 1 && <Legend items={series.map((s) => ({ name: s.name, color: s.color }))} />}
+      <Readout title={active !== null ? categories[active]?.longLabel : undefined} rows={readoutRows} hint={hint} />
       <View onLayout={onLayout} style={{ height: svgH }} accessible accessibilityLabel={accessibilityLabel}>
-        {width > 0 && n > 0 && (
+        {width > 0 && n > 0 && series.length > 0 && (
           <>
             <Svg width={width} height={svgH}>
-              {selected !== null && (
+              {active !== null && (
                 <Rect
-                  x={scale.plotLeft + slot * selected + 1}
+                  x={scale.plotLeft + slot * active + 1}
                   y={PLOT_TOP}
                   width={Math.max(0, slot - 2)}
                   height={plotHeight}
@@ -87,11 +94,12 @@ const ColumnChart = ({
               <YGrid ticks={scale.ticks} y={scale.y} left={scale.plotLeft} right={width} />
               {categories.map((_, i) => {
                 const gx = scale.plotLeft + slot * i + (slot - groupW) / 2;
-                const dim = selected !== null && selected !== i;
+                const dim = active !== null && active !== i;
                 return (
                   <G key={i} opacity={dim ? 0.4 : 1}>
                     {series.map((s, si) => {
-                      const v = s.values[i] || 0;
+                      const raw = s.values[i];
+                      const v = Number.isFinite(raw) ? raw : 0;
                       const h = scale.baseY - scale.y(v);
                       const d = columnPath(gx + si * (barW + SERIES_GAP), scale.baseY, barW, h);
                       return d ? <Path key={s.key} d={d} fill={s.color} /> : null;
@@ -105,7 +113,7 @@ const ColumnChart = ({
                 slot={slot}
                 baseY={scale.baseY}
                 plotW={scale.plotW}
-                selected={selected}
+                selected={active}
               />
             </Svg>
             <TouchLayer

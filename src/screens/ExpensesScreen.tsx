@@ -80,17 +80,23 @@ const ExpensesScreen = ({ route, navigation }: any) => {
   }, []);
 
   const openEditModal = useCallback((expense: any) => {
-    const amount = Number(expense.amount) || 0;
+    if (expense.isBulkExpense) {
+      Alert.alert('Bulk expense', 'Bulk expenses with multiple order allocations must be edited on the web dashboard to keep allocations in sync.');
+      return;
+    }
+    const parsedDate = expense.paymentDate ? new Date(expense.paymentDate) : null;
+    const safeDate = parsedDate && !isNaN(parsedDate.getTime()) ? parsedDate : new Date();
+    const status = expense.paymentStatus || 'pending';
+    const hasPaid = expense.paidAmount !== undefined && expense.paidAmount !== null && expense.paidAmount !== '';
     setEditingExpenseId(getExpenseId(expense));
     setFormInitial({
       orderId: expense.orderId || expense.order?.id || '',
       category: expense.category || 'other',
       recipient: expense.recipient || '',
       amount: expense.amount ? String(expense.amount) : '',
-      paidAmount:
-        expense.paidAmount !== undefined && expense.paidAmount !== null ? String(expense.paidAmount) : String(amount || ''),
-      paymentStatus: expense.paymentStatus || 'paid',
-      paymentDate: expense.paymentDate ? new Date(expense.paymentDate) : new Date(),
+      paidAmount: hasPaid ? String(expense.paidAmount) : status === 'paid' && expense.amount ? String(expense.amount) : '',
+      paymentStatus: status,
+      paymentDate: safeDate,
       description: expense.description || expense.notes || '',
     });
     setModalVisible(true);
@@ -115,8 +121,9 @@ const ExpensesScreen = ({ route, navigation }: any) => {
     }
     if (route.params?.openAddModal) {
       openAddModal(route.params.initialOrderId || '');
+      navigation.setParams?.({ openAddModal: undefined });
     }
-  }, [route.params, openAddModal]);
+  }, [route.params, openAddModal, navigation]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -131,11 +138,12 @@ const ExpensesScreen = ({ route, navigation }: any) => {
 
   const handleSaveExpense = async (values: ExpenseFormValues) => {
     const amountText = values.amount.trim();
-    if (!amountText || isNaN(Number(amountText)) || Number(amountText) <= 0) {
+    const parsedAmount = Number(amountText);
+    if (!amountText || !Number.isFinite(parsedAmount) || parsedAmount <= 0) {
       Alert.alert('Required', 'Please enter a valid expense amount');
       return;
     }
-    const amount = parseFloat(amountText);
+    const amount = parsedAmount;
 
     // The backend derives the status from paidAmount, so send a paid amount that matches the chosen status.
     let paidAmount = amount;
@@ -224,7 +232,7 @@ const ExpensesScreen = ({ route, navigation }: any) => {
   const scopedExpenses = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return expenses.filter((expense: any) => {
-      if (!isInPeriod(expense.paymentDate, period)) return false;
+      if (!isInPeriod(expense.paymentDate || expense.createdAt, period)) return false;
       if (scopedOrderId && !matchesOrder(expense, scopedOrderId)) return false;
       if (q) {
         const linked = orderById[getExpenseOrderId(expense) || ''];
@@ -304,7 +312,10 @@ const ExpensesScreen = ({ route, navigation }: any) => {
     const sorted = [...filteredExpenses].sort((a: any, b: any) => {
       const ta = a.paymentDate ? new Date(a.paymentDate).getTime() : -Infinity;
       const tb = b.paymentDate ? new Date(b.paymentDate).getTime() : -Infinity;
-      return (isNaN(tb) ? -Infinity : tb) - (isNaN(ta) ? -Infinity : ta);
+      const na = isNaN(ta) ? -Infinity : ta;
+      const nb = isNaN(tb) ? -Infinity : tb;
+      if (na === nb) return 0;
+      return nb - na;
     });
     const groups: { key: string; title: string; total: number; data: any[] }[] = [];
     sorted.forEach((exp: any) => {

@@ -30,11 +30,14 @@ const UserFormScreen = ({ navigation, route }: any) => {
   const roles = assignableRoles(me?.role);
   const isSelf = !!editing && me?.id === editing.id;
 
+  const editingRole = normalizeRole(editing?.role);
+  const hasKnownEditingRole = !!editingRole && roles.includes(editingRole as AppUserRole);
+
   const initialRole = useMemo<AppUserRole>(() => {
-    const r = normalizeRole(editing?.role) as AppUserRole;
-    if (r && roles.includes(r)) return r;
+    if (hasKnownEditingRole) return editingRole as AppUserRole;
+    if (isEdit && editingRole) return editingRole as AppUserRole;
     return roles.includes('admin') ? 'admin' : roles[0] || 'transport';
-  }, [editing, roles]);
+  }, [editingRole, hasKnownEditingRole, isEdit, roles]);
 
   const [username, setUsername] = useState(editing?.username || '');
   const [email, setEmail] = useState(editing?.email || '');
@@ -58,10 +61,12 @@ const UserFormScreen = ({ navigation, route }: any) => {
     if (!username.trim()) e.username = 'Username is required';
     if (!email.trim()) e.email = 'Email is required';
     else if (!isValidEmail(email)) e.email = 'Enter a valid email address';
-    if (!isEdit && password.length < 6) e.password = 'Password must be at least 6 characters';
-    if (isEdit && password.length > 0 && password.length < 6) e.password = 'Password must be at least 6 characters';
+    if (!isEdit && password.trim().length < 6) e.password = 'Password must be at least 6 characters';
+    if (isEdit && password.length > 0 && password.trim().length < 6) e.password = 'Password must be at least 6 characters';
     if (pin.length > 0 && !isValidPin(pin)) e.pin = `PIN must be exactly ${PIN_LENGTH} digits`;
-    if (!roles.includes(role)) e.role = 'You cannot assign this role';
+    // Allow keeping an existing legacy/unlisted role untouched when editing.
+    const keepingLegacyRole = isEdit && role === editingRole;
+    if (!keepingLegacyRole && !roles.includes(role)) e.role = 'You cannot assign this role';
     return e;
   };
 

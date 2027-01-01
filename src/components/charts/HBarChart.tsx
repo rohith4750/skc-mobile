@@ -25,16 +25,17 @@ type Props<T extends HBarItem> = {
 function HBarChart<T extends HBarItem>({ items, color, formatValue = formatINR, detail, barHeight = 10 }: Props<T>) {
   const { width, onLayout } = useWidth();
   const [selected, setSelected] = useState<string | null>(null);
-  const max = Math.max(0, ...items.map((i) => i.value));
+  const max = Math.max(0, ...items.map((i) => (Number.isFinite(i.value) ? i.value : 0)));
   const itemsKey = items.map((i) => i.key).join('|');
   useEffect(() => setSelected(null), [itemsKey]);
 
   return (
     <View onLayout={onLayout}>
       {items.map((it) => {
+        const val = Number.isFinite(it.value) ? it.value : 0;
         const active = selected === it.key;
         const dim = selected !== null && !active;
-        const w = max > 0 && width > 0 ? Math.max(it.value > 0 ? 3 : 0, (it.value / max) * width) : 0;
+        const w = max > 0 && width > 0 ? Math.max(val > 0 ? 3 : 0, (val / max) * width) : 0;
         return (
           <Pressable
             key={it.key}
@@ -42,11 +43,11 @@ function HBarChart<T extends HBarItem>({ items, color, formatValue = formatINR, 
             disabled={!detail}
             style={[styles.row, dim && { opacity: 0.45 }]}
             accessibilityRole={detail ? 'button' : undefined}
-            accessibilityLabel={`${it.label}, ${formatValue(it.value)}`}
+            accessibilityLabel={`${it.label}, ${formatValue(val)}`}
           >
             <View style={styles.textRow}>
               <Text style={[styles.label, active && styles.labelActive]} numberOfLines={1}>{it.label}</Text>
-              <Text style={styles.value}>{formatValue(it.value)}</Text>
+              <Text style={styles.value}>{formatValue(val)}</Text>
             </View>
             <View style={{ height: barHeight }}>
               {width > 0 && w > 0 && (

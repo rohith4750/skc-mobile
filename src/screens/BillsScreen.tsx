@@ -46,10 +46,19 @@ const isPaid = (b: any) => billStatus(b) === 'PAID';
 /** "pending" on a bill means nothing has been paid yet — show it as Unpaid. */
 const billBadgeStatus = (b: any) => (['PENDING', 'UNPAID', ''].includes(billStatus(b)) ? 'UNPAID' : billStatus(b));
 
-const billTotal = (b: any) => num(b?.totalAmount || b?.order?.totalAmount);
+const billTotal = (b: any) => num(b?.totalAmount ?? b?.order?.totalAmount);
 const billPaid = (b: any) => num(b?.paidAmount);
 const billDue = (b: any) =>
   b?.remainingAmount != null ? Math.max(0, num(b.remainingAmount)) : b?.dueAmount != null ? Math.max(0, num(b.dueAmount)) : Math.max(0, billTotal(b) - billPaid(b));
+
+const parseBillDate = (raw: unknown): Date | null => {
+  if (!raw) return null;
+  const s = String(raw).trim();
+  const literal = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:$|T00:00(?::00(?:\.0+)?)?(?:Z|[+-]00:?00)?$)/);
+  if (literal) return new Date(Number(literal[1]), Number(literal[2]) - 1, Number(literal[3]));
+  const d = new Date(s);
+  return isNaN(d.getTime()) ? null : d;
+};
 
 const lastPaymentDate = (b: any) => {
   const history = Array.isArray(b?.paymentHistory) ? b.paymentHistory : [];
@@ -95,14 +104,18 @@ const BillsScreen = ({ navigation }: any) => {
 
   const periodLabel = selectedMonth === 0 ? `All of ${selectedYear}` : `${FULL_MONTHS[selectedMonth - 1]} ${selectedYear}`;
 
-  // Period + search narrow the list; the status chips then split it.
+  // Period + search narrow the list; exclude cancelled orders' bills so totals reflect real receivables.
   const periodBills = useMemo(() => {
     const query = searchQuery.toLowerCase().trim();
     return (Array.isArray(bills) ? bills : []).filter((bill: Bill) => {
-      const billDate = new Date(bill.order?.eventDate || bill.createdAt || 0);
-      const matchesMonth = selectedMonth === 0 || billDate.getMonth() + 1 === selectedMonth;
-      const matchesYear = selectedYear === 0 || billDate.getFullYear() === selectedYear;
-      if (!matchesMonth || !matchesYear) return false;
+      if (String(bill.order?.status || '').toLowerCase() === 'cancelled') return false;
+      const billDate = parseBillDate(bill.order?.eventDate || bill.createdAt);
+      if (selectedMonth !== 0 || selectedYear !== 0) {
+        if (!billDate) return false;
+        const matchesMonth = selectedMonth === 0 || billDate.getMonth() + 1 === selectedMonth;
+        const matchesYear = selectedYear === 0 || billDate.getFullYear() === selectedYear;
+        if (!matchesMonth || !matchesYear) return false;
+      }
       if (!query) return true;
       const customerName = bill.order?.customer?.name?.toLowerCase() || '';
       const phone = bill.order?.customer?.phone || '';
@@ -111,7 +124,7 @@ const BillsScreen = ({ navigation }: any) => {
         customerName.includes(query) ||
         phone.includes(query) ||
         eventName.includes(query) ||
-        bill.id.toLowerCase().includes(query) ||
+        String(bill.id || '').toLowerCase().includes(query) ||
         String(bill.orderId || '').toLowerCase().includes(query)
       );
     });
@@ -132,12 +145,14 @@ const BillsScreen = ({ navigation }: any) => {
     return { ALL: periodBills.length, PAID: paid, UNPAID: periodBills.length - paid } as Record<PaymentFilter, number>;
   }, [periodBills]);
 
+  // Keep the summary card anchored to the selected period, and sum per-bill dues so
+  // an overpayment on one bill never masks another bill's unpaid balance.
   const financialStats = useMemo(() => {
-    const total = filteredBills.reduce((acc, b) => acc + billTotal(b), 0);
-    const paid = filteredBills.reduce((acc, b) => acc + billPaid(b), 0);
-    const due = Math.max(0, total - paid);
+    const total = periodBills.reduce((acc, b) => acc + billTotal(b), 0);
+    const paid = periodBills.reduce((acc, b) => acc + billPaid(b), 0);
+    const due = periodBills.reduce((acc, b) => acc + billDue(b), 0);
     return { total, paid, due };
-  }, [filteredBills]);
+  }, [periodBills]);
 
   const collectedPct = financialStats.total > 0 ? Math.min(1, financialStats.paid / financialStats.total) : 0;
   const sheetFilterCount = (selectedMonth !== currentMonth ? 1 : 0) + (selectedYear !== currentYear ? 1 : 0);
@@ -177,18 +192,34 @@ const BillsScreen = ({ navigation }: any) => {
     if (exporting) return;
     setExporting(true);
     try {
-      const rows: BillsReportRow[] = filteredBills.map((b: any) => ({
-        id: b.id,
-        customer: b.order?.customer?.name || 'Walk-in customer',
-        phone: b.order?.customer?.phone,
-        eventDate: b.order?.eventDate || b.createdAt,
-        status: billBadgeStatus(b) === 'UNPAID' ? 'Unpaid' : isPaid(b) ? 'Paid' : 'Partial',
-        total: billTotal(b),
-        paid: billPaid(b),
-        due: billDue(b),
-      }));
+      const rows: BillsReportRow[] = filteredBills.map((b: any) => {
+        const badge = billBadgeStatus(b);
+        const statusLabel =
+          badge === 'UNPAID'
+            ? 'Unpaid'
+            : badge === 'PAID'
+            ? 'Paid'
+            : badge === 'PARTIAL'
+            ? 'Partial'
+            : badge.charAt(0) + badge.slice(1).toLowerCase();
+        return {
+          id: b.id,
+          customer: b.order?.customer?.name || 'Walk-in customer',
+          phone: b.order?.customer?.phone,
+          eventDate: b.order?.eventDate || b.createdAt,
+          status: statusLabel,
+          total: billTotal(b),
+          paid: billPaid(b),
+          due: billDue(b),
+        };
+      });
+      const exportTotals = {
+        total: rows.reduce((acc, r) => acc + r.total, 0),
+        paid: rows.reduce((acc, r) => acc + r.paid, 0),
+        due: rows.reduce((acc, r) => acc + r.due, 0),
+      };
       const label = filter === 'ALL' ? periodLabel : `${periodLabel} · ${filter === 'PAID' ? 'Paid' : 'Due'} only`;
-      await shareBillsReport(rows, label, financialStats);
+      await shareBillsReport(rows, label, exportTotals);
     } catch (e: any) {
       console.error('Bills export failed', e);
       showToast(e?.message ? `Export failed: ${e.message}` : 'Failed to export', 'error');

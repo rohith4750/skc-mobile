@@ -20,7 +20,6 @@ api.interceptors.request.use(
     const token = await AsyncStorage.getItem('auth_token');
     if (token && token.trim()) {
       config.headers.Authorization = `Bearer ${token.trim()}`;
-      config.headers.authorization = `Bearer ${token.trim()}`;
     }
     return config;
   },
@@ -31,8 +30,10 @@ api.interceptors.request.use(
 api.interceptors.response.use(
   (response) => response,
   async (error) => {
-    // 401 = session expired → sign out. 403 = role not allowed → plain error.
-    if (error.response && error.response.status === 401) {
+    // 401 = session expired → sign out (skip auth login endpoints where 401 means bad credentials).
+    const reqUrl = String(error?.config?.url || '');
+    const isAuthAttempt = reqUrl.includes('/auth/login') || reqUrl.includes('/auth/pin-login');
+    if (error.response && error.response.status === 401 && !isAuthAttempt) {
       console.warn('🔒 401 Unauthorized. Signing out.');
       await AsyncStorage.multiRemove(['auth_token', 'user']);
       triggerGlobalLogout();

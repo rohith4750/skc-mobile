@@ -134,13 +134,18 @@ export const makeBuckets = (start: Date, end: Date): Bucket[] => {
     return out;
   }
   const monthsSpan = (end.getFullYear() - start.getFullYear()) * 12 + end.getMonth() - start.getMonth() + 1;
+  const clampBucket = (s: Date, e: Date) => ({
+    start: s < start ? new Date(start.getTime()) : s,
+    end: e > end ? new Date(end.getTime()) : e,
+  });
   if (g === 'month') {
     for (let i = 0; i < monthsSpan; i++) {
       const s = startOfMonth(start.getFullYear(), start.getMonth() + i);
       const crossesYear = start.getFullYear() !== end.getFullYear();
+      const clamped = clampBucket(s, endOfMonth(s.getFullYear(), s.getMonth()));
       out.push({
-        start: s,
-        end: endOfMonth(s.getFullYear(), s.getMonth()),
+        start: clamped.start,
+        end: clamped.end,
         label: crossesYear && s.getMonth() === 0 ? `Jan ’${String(s.getFullYear()).slice(2)}` : MONTHS_SHORT[s.getMonth()],
         longLabel: `${MONTHS_SHORT[s.getMonth()]} ${s.getFullYear()}`,
       });
@@ -153,9 +158,10 @@ export const makeBuckets = (start: Date, end: Date): Bucket[] => {
     for (let i = 0; i < quarters; i++) {
       const s = startOfMonth(qStart.getFullYear(), qStart.getMonth() + i * 3);
       const q = Math.floor(s.getMonth() / 3) + 1;
+      const clamped = clampBucket(s, endOfMonth(s.getFullYear(), s.getMonth() + 2));
       out.push({
-        start: s,
-        end: endOfMonth(s.getFullYear(), s.getMonth() + 2),
+        start: clamped.start,
+        end: clamped.end,
         label: `Q${q} ’${String(s.getFullYear()).slice(2)}`,
         longLabel: `Q${q} ${s.getFullYear()}`,
       });
@@ -163,7 +169,8 @@ export const makeBuckets = (start: Date, end: Date): Bucket[] => {
     return out;
   }
   for (let yy = start.getFullYear(); yy <= end.getFullYear(); yy++) {
-    out.push({ start: new Date(yy, 0, 1), end: new Date(yy, 11, 31, 23, 59, 59, 999), label: String(yy), longLabel: String(yy) });
+    const clamped = clampBucket(new Date(yy, 0, 1), new Date(yy, 11, 31, 23, 59, 59, 999));
+    out.push({ start: clamped.start, end: clamped.end, label: String(yy), longLabel: String(yy) });
   }
   return out;
 };
@@ -178,7 +185,18 @@ const bucketIndex = (buckets: Bucket[], d: Date | null) => {
 /* Row helpers (web parity)                                            */
 /* ------------------------------------------------------------------ */
 
-export const isCancelled = (status?: string | null) => (status || '').toLowerCase() === 'cancelled';
+export const isCancelled = (status?: string | null) => {
+  const s = (status || '').toLowerCase();
+  return s === 'cancelled' || s === 'quotation';
+};
+const isExpenseExcluded = (e: AnalyticsExpense, orderStatusMap: Map<string, string>) => {
+  if (e.orderStatus && isCancelled(e.orderStatus)) return true;
+  if (e.orderId) {
+    const st = orderStatusMap.get(e.orderId);
+    if (st && isCancelled(st)) return true;
+  }
+  return false;
+};
 export const orderDate = (o: AnalyticsOrder) => toDate(o.eventDate) || toDate(o.createdAt);
 export const billDate = (o: AnalyticsOrder) => toDate(o.eventDate) || toDate(o.bill?.createdAt) || toDate(o.createdAt);
 export const expenseDate = (e: AnalyticsExpense) => toDate(e.paymentDate) || toDate(e.createdAt);
@@ -197,7 +215,15 @@ export const dataBounds = (orders: AnalyticsOrder[], expenses: AnalyticsExpense[
     if (!min || d < min) min = d;
     if (!max || d > max) max = d;
   };
-  orders.forEach((o) => !isCancelled(o.status) && visit(orderDate(o)));
+  orders.forEach((o) => {
+    if (isCancelled(o.status)) return;
+    visit(orderDate(o));
+    if (o.bill) {
+      visit(toDate(o.bill.createdAt));
+      visit(toDate(o.bill.updatedAt));
+      o.bill.payments.forEach((p) => visit(toDate(p.date)));
+    }
+  });
   expenses.forEach((e) => !isCancelled(e.orderStatus) && visit(expenseDate(e)));
   return { start: min as Date | null, end: max as Date | null };
 };
@@ -239,10 +265,11 @@ export const computeSummary = (orders: AnalyticsOrder[], expenses: AnalyticsExpe
       outstanding += Math.max(0, o.bill.totalAmount - o.bill.paidAmount);
     }
   });
+  const orderStatusMap = new Map(orders.map((o) => [o.id, o.status]));
   let exp = 0;
   let paidExp = 0;
   expenses.forEach((e) => {
-    if (isCancelled(e.orderStatus) || !inRange(expenseDate(e), start, end)) return;
+    if (isExpenseExcluded(e, orderStatusMap) || !inRange(expenseDate(e), start, end)) return;
     exp += e.amount;
     paidExp += e.paidAmount;
   });
@@ -305,8 +332,9 @@ export const computeTrend = (orders: AnalyticsOrder[], expenses: AnalyticsExpens
       if (i >= 0) pts[i].received += remainder;
     }
   });
+  const orderStatusMap = new Map(orders.map((o) => [o.id, o.status]));
   expenses.forEach((e) => {
-    if (isCancelled(e.orderStatus)) return;
+    if (isExpenseExcluded(e, orderStatusMap)) return;
     const i = bucketIndex(buckets, expenseDate(e));
     if (i >= 0) pts[i].expenses += e.amount;
   });
@@ -399,8 +427,8 @@ export const computeEventFinancials = (orders: AnalyticsOrder[], expenses: Analy
     slot.cats[category].count += 1;
   };
   expenses.forEach((e) => {
-    if (e.orderId) add(e.orderId, e.category, e.amount);
-    else if (e.isBulkExpense) e.allocations.forEach((a) => add(a.orderId, e.category, a.amount));
+    if (e.isBulkExpense && e.allocations.length > 0) e.allocations.forEach((a) => add(a.orderId, e.category, a.amount));
+    else if (e.orderId) add(e.orderId, e.category, e.amount);
   });
 
   return orders
@@ -410,7 +438,7 @@ export const computeEventFinancials = (orders: AnalyticsOrder[], expenses: Analy
       const expensesTotal = exp?.total || 0;
       const revenue = o.totalAmount;
       const collected = o.bill ? o.bill.paidAmount : o.advancePaid;
-      const balance = o.bill ? Math.max(0, o.bill.totalAmount - o.bill.paidAmount) : Math.max(0, o.remainingAmount);
+      const balance = Math.max(0, revenue - collected);
       const profit = revenue - expensesTotal;
       const cats = exp
         ? Object.entries(exp.cats)

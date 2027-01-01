@@ -422,6 +422,11 @@ const NewOrderScreen = ({ route, navigation }: any) => {
     setCustomerSearch('');
   };
 
+  const toLocalDateStr = (d: Date = new Date()) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+  const originalAdvanceRef = React.useRef<number>(0);
+
   const generateId = () => Math.random().toString(36).substring(2, 9);
 
   // Initialize or prefill when editing
@@ -434,39 +439,49 @@ const NewOrderScreen = ({ route, navigation }: any) => {
       setTransportCost(orderToEdit.transportCost ? String(orderToEdit.transportCost) : '');
       setServiceCost(orderToEdit.serviceCost ? String(orderToEdit.serviceCost) : '');
       setWaterBottlesCost(orderToEdit.waterBottlesCost ? String(orderToEdit.waterBottlesCost) : '');
-      const advStr = orderToEdit.advancePaid ? String(orderToEdit.advancePaid) : '';
+      const origAdv = Number(orderToEdit.advancePaid) || 0;
+      originalAdvanceRef.current = origAdv;
+      const advStr = origAdv > 0 ? String(origAdv) : '';
       setAdvancePaid(advStr);
-      const isFull = Number(orderToEdit.remainingAmount) === 0 || (Number(orderToEdit.advancePaid) > 0 && Number(orderToEdit.advancePaid) >= Number(orderToEdit.totalAmount));
+      const origTotal = Number(orderToEdit.totalAmount) || 0;
+      const hasExplicitRemaining =
+        orderToEdit.remainingAmount !== null &&
+        orderToEdit.remainingAmount !== undefined &&
+        orderToEdit.remainingAmount !== '';
+      const isFull =
+        origTotal > 0 &&
+        ((hasExplicitRemaining && Number(orderToEdit.remainingAmount) === 0 && origAdv > 0) ||
+          (origAdv > 0 && origAdv >= origTotal));
       setIsFullyPaid(isFull);
       setPreviousPartialAdvance(isFull ? '' : advStr);
       setPaymentMethod(orderToEdit.paymentMethod || 'cash');
       setPaymentNotes(orderToEdit.internalNote || '');
 
       const allItems = Array.isArray(orderToEdit.items) ? orderToEdit.items : [];
+      const stallIds = new Set(
+        (Array.isArray(orderToEdit.stalls) ? orderToEdit.stalls : [])
+          .map((s: any) => s?.id)
+          .filter(Boolean)
+      );
 
       if (orderToEdit.mealTypeAmounts && typeof orderToEdit.mealTypeAmounts === 'object' && Object.keys(orderToEdit.mealTypeAmounts).length > 0) {
-        const assignedItemIds = new Set<string>();
+        const assignedItemIndices = new Set<number>();
+        const mealEntries = Object.entries(orderToEdit.mealTypeAmounts).filter(([, data]) => data && typeof data === 'object');
 
-        const loadedMeals: FormMealType[] = Object.entries(orderToEdit.mealTypeAmounts).map(([id, data]: [string, any]) => {
-          const sessionType = (data.menuType || '').toLowerCase();
-          
-          const sessionItems = allItems.filter((i: any) => {
-            const itemMealType = String(i.mealType || '').toLowerCase();
-            return i.mealType === id || (sessionType && itemMealType === sessionType);
-          });
-
+        // Pass 1: exact mealType === session id matches
+        const loadedMeals: FormMealType[] = mealEntries.map(([id, data]: [string, any]) => {
           const selectedItems: string[] = [];
           const itemQuantities: Record<string, string> = {};
           const itemCustomizations: Record<string, string> = {};
           const itemPrices: Record<string, string> = {};
 
-          sessionItems.forEach((i: any) => {
+          allItems.forEach((i: any, idx: number) => {
+            if (assignedItemIndices.has(idx)) return;
+            if (i.mealType !== id) return;
             const itemId = i.menuItemId || i.menuItem?.id || i.id;
             if (itemId) {
-              if (!selectedItems.includes(itemId)) {
-                selectedItems.push(itemId);
-              }
-              assignedItemIds.add(itemId);
+              if (!selectedItems.includes(itemId)) selectedItems.push(itemId);
+              assignedItemIndices.add(idx);
               itemQuantities[itemId] = String(i.quantity ?? 1);
               if (i.customization) itemCustomizations[itemId] = String(i.customization);
               if (i.price) itemPrices[itemId] = String(i.price);
@@ -494,14 +509,31 @@ const NewOrderScreen = ({ route, navigation }: any) => {
           };
         });
 
-        // Collect any unassigned items and put into the first session
-        const unassigned = allItems.filter((i: any) => {
-          const itemId = i.menuItemId || i.menuItem?.id || i.id;
-          return itemId && !assignedItemIds.has(itemId);
+        // Pass 2: legacy mealType matching session menuType (assign each row at most once)
+        loadedMeals.forEach((mt) => {
+          const sessionType = (mt.menuType || '').toLowerCase();
+          if (!sessionType) return;
+          allItems.forEach((i: any, idx: number) => {
+            if (assignedItemIndices.has(idx)) return;
+            if (stallIds.has(i.mealType)) return;
+            const itemMealType = String(i.mealType || '').toLowerCase();
+            if (itemMealType !== sessionType) return;
+            const itemId = i.menuItemId || i.menuItem?.id || i.id;
+            if (itemId) {
+              if (!mt.selectedMenuItems.includes(itemId)) mt.selectedMenuItems.push(itemId);
+              assignedItemIndices.add(idx);
+              mt.itemQuantities[itemId] = String(i.quantity ?? 1);
+              if (i.customization) mt.itemCustomizations[itemId] = String(i.customization);
+              if (i.price) mt.itemPrices[itemId] = String(i.price);
+            }
+          });
         });
 
-        if (unassigned.length > 0 && loadedMeals.length > 0) {
-          unassigned.forEach((i: any) => {
+        // Pass 3: genuinely unassigned non-stall items go into the first session
+        if (loadedMeals.length > 0) {
+          allItems.forEach((i: any, idx: number) => {
+            if (assignedItemIndices.has(idx)) return;
+            if (stallIds.has(i.mealType)) return;
             const itemId = i.menuItemId || i.menuItem?.id || i.id;
             if (itemId && !loadedMeals[0].selectedMenuItems.includes(itemId)) {
               loadedMeals[0].selectedMenuItems.push(itemId);
@@ -517,7 +549,7 @@ const NewOrderScreen = ({ route, navigation }: any) => {
         loadedMeals.forEach(m => initialExpanded[m.id] = true);
         setExpandedMealCards(initialExpanded);
       } else {
-        // Fallback: group all items into a single session
+        // Fallback: group all non-stall items into a single session without double-counting extra charges
         const defaultId = generateId();
         const selectedItems: string[] = [];
         const itemQuantities: Record<string, string> = {};
@@ -525,6 +557,7 @@ const NewOrderScreen = ({ route, navigation }: any) => {
         const itemPrices: Record<string, string> = {};
 
         allItems.forEach((i: any) => {
+          if (stallIds.has(i.mealType)) return;
           const itemId = i.menuItemId || i.menuItem?.id || i.id;
           if (itemId) {
             if (!selectedItems.includes(itemId)) {
@@ -536,6 +569,15 @@ const NewOrderScreen = ({ route, navigation }: any) => {
           }
         });
 
+        const baseAmount = Math.max(
+          0,
+          (Number(orderToEdit.totalAmount) || 0) -
+            (Number(orderToEdit.transportCost) || 0) -
+            (Number(orderToEdit.serviceCost) || 0) -
+            (Number(orderToEdit.waterBottlesCost) || 0) +
+            (Number(orderToEdit.discount) || 0)
+        );
+
         const defaultMeal: FormMealType = {
           id: defaultId,
           eventName: orderToEdit.eventName || '',
@@ -545,8 +587,8 @@ const NewOrderScreen = ({ route, navigation }: any) => {
           pricingMethod: 'manual',
           numberOfPlates: '',
           platePrice: '',
-          manualAmount: String(orderToEdit.totalAmount || 0),
-          date: orderToEdit.eventDate || new Date().toISOString().split('T')[0],
+          manualAmount: String(baseAmount),
+          date: orderToEdit.eventDate || toLocalDateStr(),
           time: '',
           services: [],
           numberOfMembers: '',
@@ -560,7 +602,7 @@ const NewOrderScreen = ({ route, navigation }: any) => {
         setExpandedMealCards({ [defaultId]: true });
       }
 
-      // Parse stalls if available
+      // Parse stalls if available (coerce itemQuantities to strings for TextInput)
       if (Array.isArray(orderToEdit.stalls) && orderToEdit.stalls.length > 0) {
         setShowStalls(true);
         const loadedStalls: FormStall[] = orderToEdit.stalls.map((s: any) => ({
@@ -569,7 +611,9 @@ const NewOrderScreen = ({ route, navigation }: any) => {
           description: s.description || '',
           selectedMenuItems: s.selectedMenuItems || [],
           itemCustomizations: s.itemCustomizations || {},
-          itemQuantities: s.itemQuantities || {},
+          itemQuantities: s.itemQuantities && typeof s.itemQuantities === 'object'
+            ? Object.fromEntries(Object.entries(s.itemQuantities).map(([k, v]) => [k, String(v ?? 1)]))
+            : {},
           pricingMethod: s.pricingMethod || 'manual',
           numberOfPlates: s.numberOfPlates ? String(s.numberOfPlates) : '',
           platePrice: s.platePrice ? String(s.platePrice) : '',
@@ -585,18 +629,18 @@ const NewOrderScreen = ({ route, navigation }: any) => {
         setStalls(loadedStalls);
       }
     } else {
+      originalAdvanceRef.current = 0;
       if (mealTypes.length === 0) {
         handleAddMealType();
       }
     }
   }, [isEditing, orderToEdit]);
 
-  // Focus listener to ensure fresh form when creating a new order
+  // Keep unsaved new orders intact on tab switches; only initialize if empty.
   useEffect(() => {
     const unsubscribe = navigation.addListener('focus', () => {
       const currentOrderToEdit = route.params?.orderToEdit;
-      if (!currentOrderToEdit) {
-        resetForm();
+      if (!currentOrderToEdit && mealTypes.length === 0) {
         const freshMealId = Math.random().toString(36).substring(2, 9);
         const freshMeal: FormMealType = {
           id: freshMealId,
@@ -608,7 +652,7 @@ const NewOrderScreen = ({ route, navigation }: any) => {
           numberOfPlates: '',
           platePrice: '',
           manualAmount: '',
-          date: new Date().toISOString().split('T')[0],
+          date: toLocalDateStr(),
           time: '',
           services: [],
           numberOfMembers: '',
@@ -622,7 +666,7 @@ const NewOrderScreen = ({ route, navigation }: any) => {
       }
     });
     return unsubscribe;
-  }, [navigation, route.params]);
+  }, [navigation, route.params, mealTypes.length]);
 
 
   const filteredCustomersList = useMemo(() => {
@@ -697,7 +741,8 @@ const NewOrderScreen = ({ route, navigation }: any) => {
           const qty = parseFloat(mt.itemQuantities[itemId] || '1');
           if (item.name.toLowerCase().includes('water') && item.name.toLowerCase().includes('bottle')) {
             waterTotal += item.price * qty;
-          } else {
+          } else if (mt.menuType !== 'saree') {
+            // Saree sessions price items from mt.itemPrices below; don't double-charge catalog price.
             mtTotal += item.price * qty;
           }
         }
@@ -1081,11 +1126,27 @@ const NewOrderScreen = ({ route, navigation }: any) => {
     try {
       const mealTypeAmountsPayload: Record<string, any> = {};
       mealTypes.forEach(mt => {
+        const sessionItemsSubtotal = mt.selectedMenuItems.reduce((sum, itemId) => {
+          const item = menuItems.find((m) => m.id === itemId);
+          if (!item || !item.price || isWaterItem(item) || mt.menuType === 'saree') return sum;
+          return sum + item.price * (parseFloat(mt.itemQuantities[itemId] || '1') || 0);
+        }, 0);
+        const sareeAmount = mt.menuType === 'saree'
+          ? mt.selectedMenuItems.reduce((sum, itemId) => {
+              const price = parseFloat(mt.itemPrices[itemId] || '0') || 0;
+              const qty = parseFloat(mt.itemQuantities[itemId] || '1') || 0;
+              return sum + price * qty;
+            }, 0)
+          : 0;
+        const baseAmount = mt.pricingMethod === 'plate-based'
+          ? (parseFloat(mt.numberOfPlates) || parseFloat(mt.numberOfMembers) || 0) * (parseFloat(mt.platePrice) || 0)
+          : mt.menuType === 'saree'
+          ? sareeAmount
+          : parseFloat(mt.manualAmount) || 0;
+
         mealTypeAmountsPayload[mt.id] = {
           menuType: mt.menuType,
-          amount: mt.pricingMethod === 'plate-based'
-            ? (parseFloat(mt.numberOfPlates) || parseFloat(mt.numberOfMembers) || 0) * (parseFloat(mt.platePrice) || 0)
-            : parseFloat(mt.manualAmount) || 0,
+          amount: baseAmount + sessionItemsSubtotal,
           date: mt.date,
           time: mt.time,
           venue: mt.venue,
@@ -1134,8 +1195,8 @@ const NewOrderScreen = ({ route, navigation }: any) => {
         platePrice: parseFloat(s.platePrice) || 0,
         manualAmount: parseFloat(s.manualAmount) || 0,
         cost: s.pricingMethod === 'plate-based'
-          ? (parseFloat(s.numberOfPlates) || 0) * (parseFloat(s.platePrice) || 0)
-          : parseFloat(s.manualAmount) || 0,
+          ? (parseFloat(s.numberOfPlates) || parseFloat(s.numberOfMembers) || 0) * (parseFloat(s.platePrice) || 0)
+          : parseFloat(s.manualAmount) || parseFloat(s.cost) || 0,
         numberOfMembers: parseInt(s.numberOfMembers) || 0,
         eventName: s.eventName || eventName,
         venue: s.venue,
@@ -1149,7 +1210,13 @@ const NewOrderScreen = ({ route, navigation }: any) => {
         .filter(Boolean)
         .sort((a, b) => new Date(a).getTime() - new Date(b).getTime());
       
-      const primaryDate = sortedDates[0] || new Date().toISOString().split('T')[0];
+      const primaryDate = sortedDates[0] || toLocalDateStr();
+      const submittedAdvance = Math.max(0, parseFloat(advancePaid) || 0);
+      // On edit, only send the newly collected delta as additionalPayment so the backend
+      // never double-records the historical advance payment.
+      const additionalPayment = isEditing
+        ? Math.max(0, submittedAdvance - originalAdvanceRef.current)
+        : submittedAdvance;
 
       const payload = {
         customerId,
@@ -1157,16 +1224,16 @@ const NewOrderScreen = ({ route, navigation }: any) => {
         orderType,
         items: [...orderItems, ...stallItems],
         totalAmount: totals.total,
-        advancePaid: parseFloat(advancePaid) || 0,
+        advancePaid: submittedAdvance,
         remainingAmount: totals.balance,
         mealTypeAmounts: mealTypeAmountsPayload,
         stalls: stallsPayload,
-        transportCost: parseFloat(transportCost) || 0,
-        serviceCost: parseFloat(serviceCost) || 0,
-        waterBottlesCost: parseFloat(waterBottlesCost) || 0,
-        discount: parseFloat(discount) || 0,
+        transportCost: Math.max(0, parseFloat(transportCost) || 0),
+        serviceCost: Math.max(0, parseFloat(serviceCost) || 0),
+        waterBottlesCost: totals.waterTotal > 0 ? totals.waterTotal : Math.max(0, parseFloat(waterBottlesCost) || 0),
+        discount: Math.max(0, parseFloat(discount) || 0),
         paymentMethod,
-        additionalPayment: parseFloat(advancePaid) || 0,
+        additionalPayment,
         internalNote: paymentNotes,
         eventDate: primaryDate
       };
@@ -1205,7 +1272,9 @@ const NewOrderScreen = ({ route, navigation }: any) => {
     let t = 0;
     mt.selectedMenuItems.forEach((itemId) => {
       const item = menuItems.find((m) => m.id === itemId);
-      if (item?.price && !isWaterItem(item)) t += item.price * parseFloat(mt.itemQuantities[itemId] || '1');
+      if (item?.price && !isWaterItem(item) && mt.menuType !== 'saree') {
+        t += item.price * parseFloat(mt.itemQuantities[itemId] || '1');
+      }
     });
     if (mt.pricingMethod === 'plate-based') {
       t += (parseFloat(mt.numberOfPlates) || parseFloat(mt.numberOfMembers) || 0) * (parseFloat(mt.platePrice) || 0);
@@ -1237,10 +1306,12 @@ const NewOrderScreen = ({ route, navigation }: any) => {
   const totalDishes = mealTypes.reduce((n, mt) => n + mt.selectedMenuItems.length, 0);
   const waterCharge = totals.waterTotal > 0 ? totals.waterTotal : parseFloat(waterBottlesCost) || 0;
 
-  /** Set a dish quantity for a session or stall. Quantity 0 removes the dish. */
+  /** Set a dish quantity for a session or stall. Quantity 0 removes the dish (allows typing "." / "0."). */
   const setDishQty = (mealId: string | null, stallId: string | null, itemId: string, qty: string) => {
-    const n = parseFloat(qty);
-    if (qty !== '' && (isNaN(n) || n <= 0)) {
+    const trimmed = qty.trim();
+    const isIntermediateDecimal = trimmed === '' || trimmed === '.' || trimmed === '0.' || trimmed.endsWith('.');
+    const n = Number(trimmed);
+    if (!isIntermediateDecimal && (isNaN(n) || n <= 0)) {
       toggleDishFor(mealId, stallId, itemId); // remove
       return;
     }
@@ -1782,7 +1853,7 @@ const NewOrderScreen = ({ route, navigation }: any) => {
       {/* Bill */}
       <View style={[styles.card, { marginBottom: 16 }]}>
         <Text style={[styles.sectionTitle, { marginBottom: 10 }]}>Bill details</Text>
-        <BillRow label={`Sessions (${mealTypes.length})`} value={formatINR(totals.mealTypesTotal - totals.waterTotal)} />
+        <BillRow label={`Sessions (${mealTypes.length})`} value={formatINR(totals.mealTypesTotal)} />
         {showStalls && totals.stallsTotal > 0 && <BillRow label={`Stalls (${stalls.length})`} value={formatINR(totals.stallsTotal)} />}
         {waterCharge > 0 && <BillRow label="Water bottles" value={formatINR(waterCharge)} />}
         {(parseFloat(transportCost) || 0) > 0 && <BillRow label="Transport" value={formatINR(transportCost)} />}

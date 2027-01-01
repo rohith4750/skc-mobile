@@ -69,6 +69,10 @@ const DeliveryScreen = ({ navigation }: any) => {
     let cancelled = false;
     (async () => {
       try {
+        const active = await trackingService.isTrackingActive();
+        if (!cancelled && active) setIsTracking(true);
+      } catch {}
+      try {
         const { status } = await Location.requestForegroundPermissionsAsync();
         if (status !== 'granted') return;
         const loc = await Location.getCurrentPositionAsync({});
@@ -147,6 +151,8 @@ const DeliveryScreen = ({ navigation }: any) => {
       try {
         await trackingService.stopTracking();
         setIsTracking(false);
+      } catch (err: any) {
+        Alert.alert('Tracking Error', err?.message || 'Failed to stop GPS tracking.');
       } finally {
         setIsTogglingTracking(false);
       }
@@ -168,11 +174,26 @@ const DeliveryScreen = ({ navigation }: any) => {
     }
   };
 
-  const handleSelectDriver = (item: any) => {
-    setSelectedDriver(item);
+  const handleSelectDriver = async (item: any) => {
+    if (isTogglingTracking) return;
     if (isTracking && selectedDriver?.id !== item.id) {
-      trackingService.stopTracking();
-      setIsTracking(false);
+      if (!isAdmin) {
+        Alert.alert('Access Denied', 'Only main administrators can switch or stop a live trip tracking session.');
+        setShowDriverModal(false);
+        return;
+      }
+      setIsTogglingTracking(true);
+      try {
+        await trackingService.stopTracking();
+        setIsTracking(false);
+        setSelectedDriver(item);
+      } catch (err: any) {
+        Alert.alert('Tracking Error', err?.message || 'Failed to stop current tracking session.');
+      } finally {
+        setIsTogglingTracking(false);
+      }
+    } else {
+      setSelectedDriver(item);
     }
     setShowDriverModal(false);
   };
@@ -205,7 +226,8 @@ const DeliveryScreen = ({ navigation }: any) => {
 
       <Pressable
         onPress={() => setShowDriverModal(true)}
-        style={({ pressed }) => [styles.driverRow, pressed && { backgroundColor: Colors.surfaceSubtle }]}
+        disabled={isTogglingTracking}
+        style={({ pressed }) => [styles.driverRow, pressed && { backgroundColor: Colors.surfaceSubtle }, isTogglingTracking && { opacity: 0.6 }]}
         accessibilityRole="button"
         accessibilityLabel="Select driver profile"
       >

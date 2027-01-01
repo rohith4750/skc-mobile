@@ -14,11 +14,16 @@ const esc = (v: any) =>
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
 
-const money = (v: any) => `₹${Number(v || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
+const money = (v: any) => {
+  const n = Number(v);
+  return `₹${(Number.isFinite(n) ? n : 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
+};
 
 const dateText = (v: any) => {
   if (!v) return '—';
-  const d = new Date(v);
+  const s = String(v).trim();
+  const literal = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:$|T00:00(?::00(?:\.0+)?)?(?:Z|[+-]00:?00)?$)/);
+  const d = literal ? new Date(Number(literal[1]), Number(literal[2]) - 1, Number(literal[3])) : new Date(s);
   return isNaN(d.getTime()) ? '—' : d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 };
 
@@ -43,7 +48,7 @@ export const buildBillsReportHtml = (
       (r, i) => `
       <tr>
         <td>${i + 1}</td>
-        <td>#${esc(r.id.slice(-6).toUpperCase())}</td>
+        <td>#${esc(String(r.id || '').slice(-6).toUpperCase())}</td>
         <td><strong>${esc(r.customer)}</strong>${r.phone ? `<br/><span class="muted">${esc(r.phone)}</span>` : ''}</td>
         <td>${esc(dateText(r.eventDate))}</td>
         <td><span class="pill ${esc(r.status.toLowerCase())}">${esc(r.status)}</span></td>

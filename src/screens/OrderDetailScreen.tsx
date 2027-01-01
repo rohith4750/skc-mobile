@@ -173,13 +173,18 @@ const OrderDetailScreen = ({ route, navigation }: any) => {
     [eventExpenses]
   );
 
-  const total = num(order?.totalAmount);
-  const paid = num(order?.advancePaid);
-  const balance = order?.remainingAmount != null ? Math.max(0, num(order.remainingAmount)) : Math.max(0, total - paid);
+  const hasBill = !!order?.bill;
+  const total = hasBill && order.bill.totalAmount != null ? num(order.bill.totalAmount) : num(order?.totalAmount);
+  const paid = hasBill && order.bill.paidAmount != null ? num(order.bill.paidAmount) : num(order?.advancePaid);
+  const balance =
+    hasBill && order.bill.remainingAmount != null
+      ? Math.max(0, num(order.bill.remainingAmount))
+      : order?.remainingAmount != null
+      ? Math.max(0, num(order.remainingAmount))
+      : Math.max(0, total - paid);
   const paidPct = total > 0 ? Math.min(1, paid / total) : 0;
   const estimatedProfit = total - totalEventExpenses;
   const isQuotation = normalizeStatus(order?.status) === 'quotation';
-  const hasBill = !!order?.bill;
 
   const menuGroups = useMemo<MenuGroup[]>(() => {
     if (!order) return [];

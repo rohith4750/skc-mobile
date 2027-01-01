@@ -16,6 +16,8 @@ import { Colors, Radii, Shadows, Spacing, Typography } from '../theme/colors';
 import { Chip, EmptyState, IconButton, PressableScale, ScreenHeader, SkeletonCard, formatINRCompact } from '../components/ui';
 import { dayLabel, formatTime, teamStyles, tones, Tone } from '../components/team';
 import { useToast } from '../components/Toast';
+import { useAuth } from '../services/AuthContext';
+import { hasPermission, Permissions } from '../utils/rbac';
 import { AppAlert, getApiErrorMessage, useGetAlertsQuery } from '../services/teamApi';
 
 /* ------------------------------------------------------------------ */
@@ -38,8 +40,9 @@ const TYPE_META: Record<string, { label: string; icon: any }> = {
 };
 const typeMeta = (t?: string) => TYPE_META[t || ''] || { label: 'Other', icon: Bell };
 
-/** The backend puts emoji in some titles; the icon already carries that meaning. */
-const cleanTitle = (title: string) => title.replace(/^[^A-Za-z0-9]+/, '').trim() || title;
+/** The backend puts emoji in some titles; strip leading pictographs without eating currency symbols or non-Latin text. */
+const cleanTitle = (title: string) =>
+  title.replace(/^[\p{Extended_Pictographic}\uFE0F\u200D\s]+/gu, '').trim() || title;
 
 const orderIdOf = (a: AppAlert): string | null => {
   if (a.entityType === 'order' && a.entityId) return a.entityId;
@@ -51,36 +54,53 @@ const orderIdOf = (a: AppAlert): string | null => {
 /* Local read state — /api/alerts is computed live and has no read flag */
 /* ------------------------------------------------------------------ */
 
-const READ_KEY = 'skc_alerts_read_v1';
+const READ_KEY_PREFIX = 'skc_alerts_read_v1';
 const MAX_READ_IDS = 500;
 
-const useReadAlerts = () => {
+const useReadAlerts = (userId?: string | null) => {
+  const storageKey = userId ? `${READ_KEY_PREFIX}:${userId}` : READ_KEY_PREFIX;
   const [readIds, setReadIds] = useState<Set<string>>(new Set());
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    AsyncStorage.getItem(READ_KEY)
+    let active = true;
+    setReady(false);
+    AsyncStorage.getItem(storageKey)
       .then((raw) => {
-        if (raw) setReadIds(new Set(JSON.parse(raw)));
+        if (!active || !raw) return;
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          setReadIds((prev) => {
+            const next = new Set(parsed);
+            prev.forEach((id) => next.add(id));
+            return next;
+          });
+        }
       })
       .catch(() => {})
-      .finally(() => setReady(true));
-  }, []);
-
-  const persist = (next: Set<string>) => {
-    const arr = Array.from(next).slice(-MAX_READ_IDS);
-    AsyncStorage.setItem(READ_KEY, JSON.stringify(arr)).catch(() => {});
-  };
+      .finally(() => {
+        if (active) setReady(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [storageKey]);
 
   const markRead = useCallback((ids: string[]) => {
     setReadIds((prev) => {
       if (ids.every((id) => prev.has(id))) return prev;
       const next = new Set(prev);
       ids.forEach((id) => next.add(id));
-      persist(next);
       return next;
     });
-  }, []);
+    AsyncStorage.getItem(storageKey)
+      .then((raw) => {
+        const current = raw ? JSON.parse(raw) : [];
+        const merged = Array.from(new Set([...(Array.isArray(current) ? current : []), ...ids])).slice(-MAX_READ_IDS);
+        return AsyncStorage.setItem(storageKey, JSON.stringify(merged));
+      })
+      .catch(() => {});
+  }, [storageKey]);
 
   return { readIds, markRead, ready };
 };
@@ -93,11 +113,17 @@ type Filter = 'all' | 'unread' | `type:${string}` | `sev:${string}`;
 
 const AlertsScreen = ({ navigation }: any) => {
   const { showToast } = useToast();
+  const { user } = useAuth();
+  const canOpenOrder =
+    hasPermission(user?.role, Permissions.VIEW_ORDERS_TAB) ||
+    hasPermission(user?.role, Permissions.VIEW_DELIVERY_TAB) ||
+    hasPermission(user?.role, Permissions.VIEW_BILLS_TAB);
+  const canOpenStock = hasPermission(user?.role, Permissions.MANAGE_MENU_STOCK);
   const { data, isLoading, isFetching, error, refetch } = useGetAlertsQuery(undefined, {
     refetchOnMountOrArgChange: true,
     pollingInterval: 60000,
   });
-  const { readIds, markRead, ready } = useReadAlerts();
+  const { readIds, markRead, ready } = useReadAlerts(user?.id);
   const [filter, setFilter] = useState<Filter>('all');
 
   const alerts = data?.alerts ?? [];
@@ -113,8 +139,9 @@ const AlertsScreen = ({ navigation }: any) => {
   const sevCounts = useMemo(() => {
     const c: Record<string, number> = { critical: 0, high: 0, medium: 0, low: 0 };
     alerts.forEach((a) => {
-      const k = (a.severity || 'low').toLowerCase();
-      c[k] = (c[k] || 0) + 1;
+      const raw = (a.severity || 'low').toLowerCase();
+      const k = raw in SEVERITY ? raw : 'low';
+      c[k] += 1;
     });
     return c;
   }, [alerts]);
@@ -124,7 +151,11 @@ const AlertsScreen = ({ navigation }: any) => {
       if (filter === 'all') return true;
       if (filter === 'unread') return isUnread(a);
       if (filter.startsWith('type:')) return a.type === filter.slice(5);
-      if (filter.startsWith('sev:')) return (a.severity || 'low').toLowerCase() === filter.slice(4);
+      if (filter.startsWith('sev:')) {
+        const raw = (a.severity || 'low').toLowerCase();
+        const k = raw in SEVERITY ? raw : 'low';
+        return k === filter.slice(4);
+      }
       return true;
     });
     const sorted = [...list].sort((a, b) => {
@@ -149,9 +180,9 @@ const AlertsScreen = ({ navigation }: any) => {
   const onPressAlert = (a: AppAlert) => {
     markRead([a.id]);
     const orderId = orderIdOf(a);
-    if (orderId) {
+    if (orderId && canOpenOrder) {
       navigation.navigate('OrderDetail', { order: { id: orderId } });
-    } else if (a.type === 'low_stock') {
+    } else if (a.type === 'low_stock' && canOpenStock) {
       navigation.navigate('Stock');
     }
   };
@@ -166,7 +197,7 @@ const AlertsScreen = ({ navigation }: any) => {
     const type = typeMeta(item.type);
     const Icon = type.icon;
     const unread = isUnread(item);
-    const navigable = !!orderIdOf(item) || item.type === 'low_stock';
+    const navigable = (!!orderIdOf(item) && canOpenOrder) || (item.type === 'low_stock' && canOpenStock);
     const pending = item.type === 'payment_reminder' ? Number(item.data?.pendingAmount || 0) : 0;
     return (
       <PressableScale style={[styles.card, unread && styles.cardUnread]} onPress={() => onPressAlert(item)} scaleTo={0.985} accessibilityLabel={cleanTitle(item.title)}>
@@ -250,7 +281,7 @@ const AlertsScreen = ({ navigation }: any) => {
         <View style={teamStyles.list}>
           {[0, 1, 2, 3].map((i) => <SkeletonCard key={i} />)}
         </View>
-      ) : error || data?.error ? (
+      ) : (error || data?.error) && alerts.length === 0 ? (
         <EmptyState
           icon={AlertTriangle}
           title="Couldn't load alerts"

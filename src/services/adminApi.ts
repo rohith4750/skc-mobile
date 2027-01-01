@@ -1,34 +1,40 @@
 import { apiSlice } from './apiSlice';
 
+const toArray = (response: any): any[] => {
+  const data = response?.data ?? response;
+  return Array.isArray(data) ? data : [];
+};
+
 export const adminApi = apiSlice.injectEndpoints({
   overrideExisting: true,
   endpoints: (builder) => ({
     getBills: builder.query<any[], void>({
       query: () => '/bills',
       providesTags: ['Order'], // Bills are often derived from orders
-      transformResponse: (response: any) => response.data || response,
+      transformResponse: toArray,
     }),
     getExpenses: builder.query<any[], void>({
       query: () => '/expenses',
       providesTags: ['Expense'],
-      transformResponse: (response: any) => response.data || response,
+      transformResponse: toArray,
     }),
     getMaterials: builder.query<any[], void>({
       query: () => '/stock', // Materials currently share the stock endpoint
       providesTags: ['Material'],
-      transformResponse: (response: any) => response.data || response,
+      transformResponse: toArray,
     }),
     getSupervisors: builder.query<any[], void>({
       query: () => '/supervisors',
       providesTags: ['Supervisor'],
-      transformResponse: (response: any) => response.data || response,
+      transformResponse: toArray,
     }),
     getWorkforce: builder.query<any[], void>({
       query: () => '/workforce',
       providesTags: ['Workforce' as any],
       transformResponse: (response: any) => {
         // The API returns { workforce: [...] }
-        return response.workforce || response.data || response || [];
+        const data = response?.workforce ?? response?.data ?? response;
+        return Array.isArray(data) ? data : [];
       },
     }),
     deleteExpense: builder.mutation<{ success: boolean }, string>({
@@ -48,7 +54,7 @@ export const adminApi = apiSlice.injectEndpoints({
     getCustomers: builder.query<any[], void>({
       query: () => '/customers',
       providesTags: ['Customer'],
-      transformResponse: (response: any) => response.data || response,
+      transformResponse: toArray,
     }),
     createCustomer: builder.mutation<any, any>({
       query: (newCustomer) => ({
@@ -58,11 +64,11 @@ export const adminApi = apiSlice.injectEndpoints({
       }),
       invalidatesTags: ['Customer'],
     }),
-    updateCustomer: builder.mutation<any, any>({
-      query: ({ id, ...patch }) => ({
+    updateCustomer: builder.mutation<any, { id: string; body?: any; [key: string]: any }>({
+      query: ({ id, body, ...patch }) => ({
         url: `/customers/${id}`,
         method: 'PUT',
-        body: patch,
+        body: body && typeof body === 'object' ? body : patch,
       }),
       invalidatesTags: ['Customer'],
     }),
@@ -96,7 +102,7 @@ export const adminApi = apiSlice.injectEndpoints({
         method: 'POST',
         body: payment,
       }),
-      invalidatesTags: ['Workforce' as any],
+      invalidatesTags: ['Workforce', 'WorkforcePayment'],
     }),
     createStockItem: builder.mutation<any, any>({
       query: (newItem) => ({

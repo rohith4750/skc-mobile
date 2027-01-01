@@ -69,17 +69,28 @@ const METHOD_LABEL: Record<string, string> = Object.fromEntries(WORKFORCE_PAYMEN
 
 /**
  * Payments are stored per ROLE on the backend. The web app attributes a payment to a person by
- * prefixing its notes with the person's name ("Name - note"), so we do the same when recording
- * and when reading back.
+ * prefixing its notes with the person's name ("Name - note"). When one worker's name is a prefix
+ * of another's (e.g. "Ramesh" vs "Ramesh Kumar"), assign the payment to the longest match only
+ * so it is never double-counted.
  */
-const paymentBelongsTo = (p: WorkforcePayment, member: WorkforceMember) => {
+const matchPaymentOwnerId = (p: WorkforcePayment, members: WorkforceMember[]): string | null => {
   const role = (p.role || 'other').toLowerCase();
-  if (role !== (member.role || '').toLowerCase()) return false;
   const notes = (p.notes || '').trim().toLowerCase();
-  const name = (member.name || '').trim().toLowerCase();
-  if (!name || !notes.startsWith(name)) return false;
-  const next = notes.charAt(name.length);
-  return next === '' || /[\s\-–:,]/.test(next);
+  if (!notes) return null;
+  let bestId: string | null = null;
+  let bestLen = -1;
+  for (const member of members) {
+    if (role !== (member.role || '').toLowerCase()) continue;
+    const name = (member.name || '').trim().toLowerCase();
+    if (!name || !notes.startsWith(name)) continue;
+    const next = notes.charAt(name.length);
+    if (next !== '' && !/[\s\-–:,]/.test(next)) continue;
+    if (name.length > bestLen) {
+      bestLen = name.length;
+      bestId = member.id;
+    }
+  }
+  return bestId;
 };
 
 const stripNamePrefix = (notes: string | null | undefined, name: string) => {
@@ -90,12 +101,11 @@ const stripNamePrefix = (notes: string | null | undefined, name: string) => {
 
 type MemberDues = { billed: number; paidOnExpenses: number; paidDirect: number; outstanding: number; payments: WorkforcePayment[] };
 
-const computeDues = (member: WorkforceMember, payments: WorkforcePayment[]): MemberDues => {
-  const own = payments.filter((p) => paymentBelongsTo(p, member));
+const computeDues = (member: WorkforceMember, ownPayments: WorkforcePayment[]): MemberDues => {
   const billed = Number(member.totalAmount || 0);
   const paidOnExpenses = Number(member.totalPaidAmount || 0);
-  const paidDirect = own.reduce((s, p) => s + Number(p.amount || 0), 0);
-  return { billed, paidOnExpenses, paidDirect, outstanding: Math.max(0, billed - paidOnExpenses - paidDirect), payments: own };
+  const paidDirect = ownPayments.reduce((s, p) => s + Number(p.amount || 0), 0);
+  return { billed, paidOnExpenses, paidDirect, outstanding: Math.max(0, billed - paidOnExpenses - paidDirect), payments: ownPayments };
 };
 
 /* ------------------------------------------------------------------ */
@@ -118,8 +128,18 @@ const WorkforceScreen = ({ navigation }: any) => {
   const payments = overviewQ.data?.workforcePayments ?? [];
 
   const duesById = useMemo(() => {
+    const owned = new Map<string, WorkforcePayment[]>();
+    payments.forEach((p) => {
+      const ownerId = matchPaymentOwnerId(p, members);
+      if (!ownerId) return;
+      const list = owned.get(ownerId);
+      if (list) list.push(p);
+      else owned.set(ownerId, [p]);
+    });
     const map: Record<string, MemberDues> = {};
-    members.forEach((m) => (map[m.id] = computeDues(m, payments)));
+    members.forEach((m) => {
+      map[m.id] = computeDues(m, owned.get(m.id) || []);
+    });
     return map;
   }, [members, payments]);
 
@@ -432,7 +452,14 @@ const MemberSheet = ({
         label: e.order?.eventName || e.order?.customer?.name || e.description || 'Work entry',
       })
     );
-    return list.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+    return list.sort((a, b) => {
+      const ta = new Date(a.date).getTime();
+      const tb = new Date(b.date).getTime();
+      const na = isNaN(ta) ? -Infinity : ta;
+      const nb = isNaN(tb) ? -Infinity : tb;
+      if (na === nb) return 0;
+      return nb - na;
+    });
   }, [dues, member]);
 
   const toggleActive = async () => {
@@ -597,18 +624,23 @@ const RecordPaymentForm = ({
   const { showToast } = useToast();
   const meta = getWorkforceRoleMeta(member.role);
   const [recordPayment, { isLoading }] = useRecordWorkforceRolePaymentMutation();
-  const [amount, setAmount] = useState(outstanding > 0 ? String(Math.round(outstanding)) : '');
+  const [amount, setAmount] = useState(outstanding > 0 ? String(Number(outstanding.toFixed(2))) : '');
   const [method, setMethod] = useState<string>('cash');
   const [date, setDate] = useState(new Date());
   const [showPicker, setShowPicker] = useState(false);
   const [notes, setNotes] = useState('');
   const [error, setError] = useState<string | null>(null);
 
-  const amountNum = parseFloat(amount);
-  const amountError = amount && (isNaN(amountNum) || amountNum <= 0) ? 'Enter an amount greater than ₹0' : null;
+  const trimmedAmount = amount.trim();
+  const validDecimal = /^\d+(?:\.\d{1,2})?$/.test(trimmedAmount);
+  const amountNum = validDecimal ? Number(trimmedAmount) : NaN;
+  const amountError =
+    trimmedAmount && (!validDecimal || !Number.isFinite(amountNum) || amountNum <= 0)
+      ? 'Enter a valid amount greater than ₹0'
+      : null;
 
   const submit = async () => {
-    if (isNaN(amountNum) || amountNum <= 0) {
+    if (!Number.isFinite(amountNum) || amountNum <= 0) {
       setError('Enter a valid amount.');
       return;
     }
@@ -646,9 +678,17 @@ const RecordPaymentForm = ({
       />
       {outstanding > 0 && (
         <View style={[teamStyles.chipWrap, { marginTop: -6, marginBottom: 16 }]}>
-          <Chip label={`Full due ${formatINRCompact(outstanding)}`} active={amountNum === Math.round(outstanding)} onPress={() => setAmount(String(Math.round(outstanding)))} />
+          <Chip
+            label={`Full due ${formatINRCompact(outstanding)}`}
+            active={amountNum === Number(outstanding.toFixed(2))}
+            onPress={() => setAmount(String(Number(outstanding.toFixed(2))))}
+          />
           {outstanding >= 2000 && (
-            <Chip label={`Half ${formatINRCompact(outstanding / 2)}`} active={amountNum === Math.round(outstanding / 2)} onPress={() => setAmount(String(Math.round(outstanding / 2)))} />
+            <Chip
+              label={`Half ${formatINRCompact(outstanding / 2)}`}
+              active={amountNum === Number((outstanding / 2).toFixed(2))}
+              onPress={() => setAmount(String(Number((outstanding / 2).toFixed(2))))}
+            />
           )}
         </View>
       )}

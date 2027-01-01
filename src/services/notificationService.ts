@@ -116,7 +116,9 @@ export async function scheduleEventReminder({
   date: Date;
   orderId?: string;
 }) {
-  const triggerSeconds = Math.max(1, Math.floor((date.getTime() - Date.now()) / 1000));
+  if (!(date instanceof Date) || isNaN(date.getTime()) || date.getTime() <= Date.now()) {
+    return null;
+  }
   return await Notifications.scheduleNotificationAsync({
     content: {
       title,
@@ -126,8 +128,8 @@ export async function scheduleEventReminder({
       ...(Platform.OS === 'android' ? { channelId: 'reminders' } : {}),
     },
     trigger: {
-      type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
-      seconds: triggerSeconds,
+      type: Notifications.SchedulableTriggerInputTypes.DATE,
+      date,
     },
   });
 }

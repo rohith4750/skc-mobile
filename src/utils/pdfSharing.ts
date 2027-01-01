@@ -1,3 +1,4 @@
+import { Alert } from 'react-native';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { buildOrderPdfHtml } from './order-pdf-html';
@@ -26,10 +27,10 @@ export async function shareOrderPdf(order: any, type: 'bill' | 'menu', isQuotati
         UTI: 'com.adobe.pdf'
       });
     } else {
-      alert("Sharing is not available on this device.");
+      Alert.alert('Sharing unavailable', 'Sharing is not available on this device.');
     }
   } catch (error: any) {
     console.error("PDF generation or sharing error:", error);
-    alert(`Failed to share PDF: ${error.message}`);
+    Alert.alert('Share failed', `Failed to share PDF: ${error?.message || 'Unknown error'}`);
   }
 }

@@ -6,6 +6,7 @@ export const exportBillToPDF = async (bill: any) => {
   try {
     const html = generateInvoiceHTML(bill);
     const { uri } = await Print.printToFileAsync({ html });
+    if (!(await Sharing.isAvailableAsync())) return false;
     await Sharing.shareAsync(uri, { UTI: '.pdf', mimeType: 'application/pdf' });
     return true;
   } catch (error) {
@@ -18,6 +19,7 @@ export const exportMenuToPDF = async (menuItems: any[]) => {
   try {
     const html = generateMenuHTML(menuItems);
     const { uri } = await Print.printToFileAsync({ html });
+    if (!(await Sharing.isAvailableAsync())) return false;
     await Sharing.shareAsync(uri, { UTI: '.pdf', mimeType: 'application/pdf' });
     return true;
   } catch (error) {

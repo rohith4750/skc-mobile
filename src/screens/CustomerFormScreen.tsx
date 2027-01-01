@@ -30,13 +30,17 @@ type FormErrors = Partial<Record<keyof FormData, string>>;
 // Mirrors the server-side checks in the web app (lib/validation.ts) so the user
 // sees the problem inline instead of a generic "failed to save".
 const PHONE_RE = /^[0-9+\-() ]{8,15}$/;
+const hasPhoneDigits = (v: string) => {
+  const digits = v.replace(/\D/g, '').length;
+  return PHONE_RE.test(v) && digits >= 8 && digits <= 15;
+};
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const validate = (data: FormData): FormErrors => {
   const errors: FormErrors = {};
   if (!data.name.trim()) errors.name = 'Enter the customer name';
   if (!data.phone.trim()) errors.phone = 'Enter a phone number';
-  else if (!PHONE_RE.test(data.phone.trim())) errors.phone = 'Enter a valid phone number (8–15 digits)';
+  else if (!hasPhoneDigits(data.phone.trim())) errors.phone = 'Enter a valid phone number (8–15 digits)';
   if (data.email.trim() && !EMAIL_RE.test(data.email.trim())) errors.email = 'Enter a valid email address';
   if (!data.address.trim()) errors.address = 'Enter the delivery address';
   return errors;

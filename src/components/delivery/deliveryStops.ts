@@ -52,19 +52,20 @@ const MENU_TYPE_LABELS: Record<string, string> = {
 const pad = (n: number) => String(n).padStart(2, '0');
 export const toDateKey = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
-/** "2026-11-28" is parsed as a local date (not UTC) so it never shifts a day. */
+/** "2026-11-28" and UTC-midnight ISO strings are parsed as literal local dates so they never shift a day. */
 export const parseDate = (value?: string | null): Date | null => {
   if (!value || typeof value !== 'string') return null;
-  const m = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const s = value.trim();
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:$|T00:00(?::00(?:\.0+)?)?(?:Z|[+-]00:?00)?$)/);
   if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  const d = new Date(value);
+  const d = new Date(s);
   return isNaN(d.getTime()) ? null : d;
 };
 
-/** Accepts "7:30 AM", "07:30", "19:30", "7 PM". */
+/** Accepts exact "7:30 AM", "07:30", "19:30", "7 PM". */
 export const parseTimeToMinutes = (value?: string | null): number | null => {
   if (!value || typeof value !== 'string') return null;
-  const m = value.trim().match(/^(\d{1,2})(?::(\d{2}))?\s*(AM|PM)?/i);
+  const m = value.trim().match(/^(\d{1,2})(?::(\d{2}))?\s*(AM|PM)?$/i);
   if (!m) return null;
   let h = parseInt(m[1], 10);
   const min = m[2] ? parseInt(m[2], 10) : 0;
@@ -103,9 +104,13 @@ export const buildDeliveryStops = (orders: Order[]): DeliveryStop[] => {
     const customerAddress = str(order.customer?.address);
     const orderDate = str(order.eventDate) || str(order.deliveryDate);
 
+    const rawSessions = o.mealTypeAmounts || o.events;
     const sessions: any[] =
-      o.mealTypeAmounts && typeof o.mealTypeAmounts === 'object' && !Array.isArray(o.mealTypeAmounts)
-        ? Object.entries(o.mealTypeAmounts).map(([id, s]: [string, any]) => ({ id, ...(s || {}) }))
+      rawSessions && typeof rawSessions === 'object' && !Array.isArray(rawSessions)
+        ? Object.entries(rawSessions)
+            .filter(([, s]) => s && typeof s === 'object' && !Array.isArray(s))
+            .map(([id, s]: [string, any]) => ({ id, ...s }))
+            .filter((s: any) => String(s.menuType || '').trim().toLowerCase() !== 'saree')
         : [];
 
     const makeStop = (key: string, s: any | null): DeliveryStop => {
@@ -117,10 +122,10 @@ export const buildDeliveryStops = (orders: Order[]): DeliveryStop[] => {
       const routeQuery = venue
         ? venueAddress && !sameText(venueAddress, venue) ? `${venue}, ${venueAddress}` : venue
         : customerAddress;
-      const dateStr = str(s?.date) || orderDate || (s ? undefined : str(order.createdAt));
+      const dateStr = str(s?.date) || orderDate || str(order.createdAt);
       const date = parseDate(dateStr);
       const rawTime = str(s?.time) || str(o.timeSlot);
-      const guests = Number(s?.numberOfMembers || o.numberOfMembers || 0) || undefined;
+      const guests = Number(s?.numberOfPlates || s?.numberOfMembers || s?.count || o.numberOfMembers || 0) || undefined;
       const menuType = str(s?.menuType);
       return {
         key,
@@ -178,8 +183,18 @@ export const groupDeliveryStops = (stops: DeliveryStop[], now = new Date()) => {
   });
   today.sort(compareStops);
   upcoming.sort(compareStops);
-  // Most recent first — these are probably just not marked complete yet.
-  past.sort((a, b) => -compareStops(a, b));
+  // Keep OUT_FOR_DELIVERY on top; sort the rest most recent first.
+  past.sort((a, b) => {
+    const outA = isOutForDelivery(a.status) ? 0 : 1;
+    const outB = isOutForDelivery(b.status) ? 0 : 1;
+    if (outA !== outB) return outA - outB;
+    if (a.dateKey !== b.dateKey) {
+      if (!a.dateKey) return 1;
+      if (!b.dateKey) return -1;
+      return a.dateKey < b.dateKey ? 1 : -1;
+    }
+    return (b.timeMinutes ?? -1) - (a.timeMinutes ?? -1);
+  });
   return { today, upcoming, past, todayKey };
 };
 

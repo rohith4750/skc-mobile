@@ -11,8 +11,8 @@ export interface Customer {
 export interface MenuItem {
   id: string;
   name: string;
-  type: string; // 'Event', 'Lunch Pack', 'Retail' etc.
-  price: number;
+  type: string | string[]; // backend stores string[]; legacy records may be string
+  price?: number | null;
   isActive: boolean;
   createdAt?: string;
 }
@@ -22,10 +22,21 @@ export interface OrderItem {
   menuItemId: string;
   name: string;
   quantity: number;
-  price: number;
+  price?: number;
 }
 
-export type OrderStatus = 'PENDING' | 'CONFIRMED' | 'PREPARING' | 'OUT_FOR_DELIVERY' | 'DELIVERED' | 'CANCELLED';
+export type OrderStatus =
+  | 'quotation'
+  | 'pending'
+  | 'in_progress'
+  | 'completed'
+  | 'cancelled'
+  | 'PENDING'
+  | 'CONFIRMED'
+  | 'PREPARING'
+  | 'OUT_FOR_DELIVERY'
+  | 'DELIVERED'
+  | 'CANCELLED';
 
 export interface Order {
   id: string;
@@ -60,10 +71,10 @@ export interface Bill {
   order?: Order;
   totalAmount: number;
   paidAmount: number;
-  dueAmount: number;
+  dueAmount?: number;
   remainingAmount?: number;
-  status: 'UNPAID' | 'PARTIAL' | 'PAID';
-  paymentHistory: PaymentEntry[];
+  status: 'PENDING' | 'UNPAID' | 'PARTIAL' | 'PAID' | 'pending' | 'unpaid' | 'partial' | 'paid';
+  paymentHistory?: PaymentEntry[];
   createdAt?: string;
 }
 

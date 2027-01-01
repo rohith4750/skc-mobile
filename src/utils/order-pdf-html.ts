@@ -44,8 +44,15 @@ export function buildOrderPdfHtml(
   // Organize data by Date -> MealTypes/Stalls
   const summaryByDate: Record<string, any[]> = {};
 
-  const safeString = (val: any) =>
-    typeof val === "string" ? val : String(val || "");
+  const esc = (val: any) =>
+    String(val ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+
+  const safeString = (val: any) => esc(typeof val === "string" ? val : val ?? "");
 
   const normalizeDate = (d: any): string => {
     if (!d) return "no-date";
@@ -97,13 +104,17 @@ export function buildOrderPdfHtml(
   // Add stalls if they have a date (or default to event date)
   if (order.stalls && Array.isArray(order.stalls)) {
     order.stalls.forEach((stall: any) => {
+      const stallAmt =
+        stall.pricingMethod === "plate-based"
+          ? (Number(stall.numberOfPlates) || Number(stall.numberOfMembers) || 0) * (Number(stall.platePrice) || 0)
+          : Number(stall.manualAmount ?? stall.cost ?? 0) || 0;
       addItemToSummary(stall.date || order.eventDate, {
         ...stall,
         isStall: true,
         menuType: 'stalls',
         label: stall.category || "Stall",
         type: 'stalls',
-        amount: stall.cost || 0,
+        amount: stallAmt,
         description: stall.description || '',
         venue: stall.venue || '',
         time: stall.time || '',
@@ -111,12 +122,15 @@ export function buildOrderPdfHtml(
       });
     });
   }
-  // Sort dates chronologically
-  const sortedDates = Object.keys(summaryByDate).sort(
-    (a, b) => new Date(a).getTime() - new Date(b).getTime(),
-  );
+  // Sort dates chronologically, keeping undated sessions last.
+  const sortedDates = Object.keys(summaryByDate).sort((a, b) => {
+    if (a === "no-date" && b === "no-date") return 0;
+    if (a === "no-date") return 1;
+    if (b === "no-date") return -1;
+    return new Date(a).getTime() - new Date(b).getTime();
+  });
 
-  // Map items by mealType for easy lookup
+  // Map items by mealType for easy lookup (exact id or lowercase type fallback)
   const itemsByMealType: Record<string, any[]> = {};
   if (order.items && Array.isArray(order.items)) {
     order.items.forEach((item: any) => {
@@ -125,12 +139,20 @@ export function buildOrderPdfHtml(
       itemsByMealType[mt].push(item);
     });
   }
+  const getSessionItems = (session: any) => {
+    const exact = itemsByMealType[session.id];
+    if (exact && exact.length > 0) return exact;
+    const t = String(session.type || '').toLowerCase();
+    if (!t) return [];
+    const entry = Object.entries(itemsByMealType).find(([k]) => k.toLowerCase() === t);
+    return entry ? entry[1] : [];
+  };
 
   const isMultiEvent = sortedDates.length > 1;
 
   // Build Summary Rows HTML
   let summaryRowsHtml = "";
-  if (sortedDates.length === 0) {
+  if (sortedDates.length === 0 && sareeSummary.length === 0) {
     // Fallback if no structured data
     summaryRowsHtml = `<tr><td colspan="4" style="text-align:center; padding: 20px;">No specific event details found.</td></tr>`;
   } else {
@@ -140,7 +162,7 @@ export function buildOrderPdfHtml(
         summaryRowsHtml += `
             <tr class="pdf-row pdf-section-header" style="background-color: #f3f3f3;">
                 <td colspan="4" style="padding: 4px 10px; font-weight: 700; font-size: 11px; border-bottom: 1px solid #000;">
-                    Event Date: ${formatDate(dateStr)}
+                    Event Date: ${dateStr === "no-date" ? "Date TBD" : esc(formatDate(dateStr))}
                 </td>
             </tr>
           `;
@@ -207,7 +229,7 @@ export function buildOrderPdfHtml(
   let sareeTotal = 0;
   if (sareeSummary.length > 0) {
     sareeSummary.forEach(session => {
-        const sessionItems = itemsByMealType[session.id] || [];
+        const sessionItems = getSessionItems(session);
         sessionItems.forEach(item => {
             const itemPrice = Number(item.price || 0);
             const qty = Number(item.quantity || 1);
@@ -217,11 +239,11 @@ export function buildOrderPdfHtml(
             sareeRowsHtml += `
                 <tr class="pdf-row">
                     <td style="padding: 5px 10px; font-size: 11px; font-weight: 600; border-bottom: 1px solid #ddd; vertical-align: top;">
-                        ${itemName}
+                        ${esc(itemName)}
                         <div style="font-size: 9px; color: #666; font-weight: 400; margin-top: 1px;">(Saree / Extra)</div>
                     </td>
                     <td style="padding: 5px 10px; font-size: 11px; border-bottom: 1px solid #ddd; text-align: center; font-weight: 500; vertical-align: top;">
-                        ${qty} ${unit}
+                        ${qty} ${esc(unit)}
                     </td>
                      <td style="padding: 5px 10px; font-size: 11px; border-bottom: 1px solid #ddd; text-align: center; font-weight: 500; vertical-align: top;">
                         ${formatCurrency(itemPrice)}
@@ -265,23 +287,23 @@ export function buildOrderPdfHtml(
         }
 
         meals.forEach((meal) => {
-          const items = itemsByMealType[meal.id] || [];
+          const items = getSessionItems(meal);
           if (items.length > 0) {
             menuDetailsHtml += `
               <div class="pdf-row" style="border: 1.5px solid ${themeColor}; padding: 12px; border-radius: 8px; page-break-inside: avoid; break-inside: avoid; background-color: ${isQuotation ? '#fdfdfd' : '#ffffff'};">
                 <!-- Meal Header -->
                 <div style="display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #eee; padding-bottom: 6px; margin-bottom: 10px;">
                   <span style="font-weight: 700; color: ${themeColor}; font-size: 11px; text-transform: uppercase;">
-                    ${meal.label}${meal.eventName ? ` - ${meal.eventName}` : ''}
+                    ${esc(meal.label)}${meal.eventName ? ` - ${esc(meal.eventName)}` : ''}
                   </span>
                   <div style="font-size: 9px; color: #666; font-weight: 600;">
-                    ${meal.time ? `@ ${meal.time}` : ""}
+                    ${meal.time ? `@ ${esc(meal.time)}` : ""}
                     ${(meal.numberOfPlates || meal.numberOfMembers) ? ` • ${meal.numberOfPlates || meal.numberOfMembers} Plates` : ""}
-                    ${meal.venue ? ` • 📍 ${meal.venue}` : ""}
+                    ${meal.venue ? ` • 📍 ${esc(meal.venue)}` : ""}
                   </div>
                 </div>
                 
-                ${meal.description ? `<div style="font-size: 9px; color: #666; margin-bottom: 8px; font-style: italic; border-left: 2px solid ${themeColor}; padding-left: 8px;">Note: ${meal.description}</div>` : ""}
+                ${meal.description ? `<div style="font-size: 9px; color: #666; margin-bottom: 8px; font-style: italic; border-left: 2px solid ${themeColor}; padding-left: 8px;">Note: ${esc(meal.description)}</div>` : ""}
                 
                 <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;">
                   ${items.map((it, idx) => {
@@ -290,7 +312,7 @@ export function buildOrderPdfHtml(
                     const cust = it.customization;
                     return `
                       <div style="font-size: 9px; line-height: 1.4; color: #000; font-weight: 600;">
-                        ${idx + 1}. ${name}${telugu ? `<br/><span style="color: #444; font-size: 8px;">(${telugu})</span>` : ""}${cust ? `<br/><i style="color: #7c3aed; font-size: 8px;">- ${cust}</i>` : ""}
+                        ${idx + 1}. ${esc(name)}${telugu ? `<br/><span style="color: #444; font-size: 8px;">(${esc(telugu)})</span>` : ""}${cust ? `<br/><i style="color: #7c3aed; font-size: 8px;">- ${esc(cust)}</i>` : ""}
                       </div>
                     `;
                   }).join('')}
@@ -308,14 +330,11 @@ export function buildOrderPdfHtml(
     `;
   }
 
-  // Financials
-  const totalAmount = Number(order.totalAmount || 0);
-  const paidAmount =
-    Number(order.advancePaid || 0) + Number(bill?.paidAmount || 0);
-  const finalTotal = Number(bill?.totalAmount || order.totalAmount || 0);
-  const finalPaid = Number(bill?.paidAmount || order.advancePaid || 0);
+  // Financials — use nullish coalescing so an explicit 0 on the bill is never replaced by stale order fields.
+  const finalTotal = Number(bill?.totalAmount ?? order.totalAmount ?? 0);
+  const finalPaid = Number(bill?.paidAmount ?? order.advancePaid ?? 0);
   const finalRemaining = Number(
-    bill?.remainingAmount || order.remainingAmount || 0,
+    bill?.remainingAmount ?? order.remainingAmount ?? Math.max(0, finalTotal - finalPaid),
   );
   const billNote = (() => {
     if (!bill) return "";
@@ -334,12 +353,13 @@ export function buildOrderPdfHtml(
     return noteEntry?.notes?.trim?.() || "";
   })();
 
+  const idSuffix = String(order.id || "").slice(-6).toUpperCase();
   const billNo =
     bill?.serialNumber != null
       ? `SKC-${bill.serialNumber}`
-    : isQuotation 
-      ? `QT-${order.id.slice(0, 6).toUpperCase()}`
-      : `SKC-${order.id.slice(0, 6).toUpperCase()}`;
+    : isQuotation
+      ? `QT-${idSuffix}`
+      : `SKC-${idSuffix}`;
 
   return `
     <!DOCTYPE html>
@@ -402,14 +422,14 @@ export function buildOrderPdfHtml(
                   </div>
                    <div style="display: flex; margin-bottom: 2px;">
                       <div style="width: 120px; font-weight: 600;">Address:</div>
-                      <div style="font-weight: 500;">${safeString(customer?.address) || "new nandhi hills RoadNO 1"}</div>
+                      <div style="font-weight: 500;">${safeString(customer?.address) || "—"}</div>
                    </div>
                   ${
                     !isMultiEvent
                       ? `
                   <div style="display: flex; margin-bottom: 2px;">
                       <div style="width: 120px; font-weight: 600;">Function Date:</div>
-                      <div style="font-weight: 500;">${sortedDates.length > 0 ? formatDate(sortedDates[0]) : "N/A"}</div>
+                      <div style="font-weight: 500;">${sortedDates.length > 0 && sortedDates[0] !== "no-date" ? esc(formatDate(sortedDates[0])) : "N/A"}</div>
                   </div>`
                       : ""
                   }
@@ -420,7 +440,8 @@ export function buildOrderPdfHtml(
           <div style="margin-bottom: 10px; font-size: 11px; line-height: 1.4; border-top: 1px dashed #ccc; padding-top: 6px;">
               <div><span style="font-weight: 700; width: 100px; display: inline-block;">${idLabel}</span> ${billNo}</div>
               <div><span style="font-weight: 500; width: 100px; display: inline-block;">Date:</span> ${formatDate(new Date().toISOString())}</div>
-                <!-- BILL SUMMARY BOX -->
+          </div>
+          <!-- BILL SUMMARY BOX -->
           ${!hideBillDetails ? `
           <div style="border: 2px solid ${themeColor}; padding: 0;">
                <!-- Box Header -->
@@ -475,6 +496,11 @@ export function buildOrderPdfHtml(
                       <div>Water Bottles:</div>
                       <div>${order.waterBottlesCost && Number(order.waterBottlesCost) > 0 ? formatCurrency(Number(order.waterBottlesCost)) : "-"}</div>
                    </div>
+                   ${order.serviceCost && Number(order.serviceCost) > 0 ? `
+                   <div style="display: flex; justify-content: space-between; padding: 4px 12px; font-size: 11px; font-weight: 700;">
+                      <div>Other Charges:</div>
+                      <div>${formatCurrency(Number(order.serviceCost))}</div>
+                   </div>` : ""}
                    <div style="display: flex; justify-content: space-between; padding: 4px 12px; font-size: 11px; font-weight: 700; color: #000;">
                       <div>Discount:</div>
                       <div>${order.discount && Number(order.discount) > 0 ? `-${formatCurrency(Number(order.discount))}` : "-"}</div>

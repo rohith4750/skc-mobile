@@ -84,7 +84,10 @@ const toBill = (b: any): AnalyticsBill | null => {
     updatedAt: str(b.updatedAt),
     payments: history
       .map((e: any) => ({ amount: num(e?.amount), date: str(e?.date) || '' }))
-      .filter((e: AnalyticsPayment) => e.amount > 0 && !!e.date),
+      .filter((e: AnalyticsPayment) => {
+        if (e.amount <= 0 || !e.date) return false;
+        return !isNaN(new Date(e.date).getTime());
+      }),
   };
 };
 
@@ -105,25 +108,30 @@ const toOrder = (o: any): AnalyticsOrder => ({
   bill: toBill(o.bill),
 });
 
-const toExpense = (e: any): AnalyticsExpense => ({
-  id: String(e.id),
-  orderId: str(e.orderId),
-  orderStatus: e.order?.status ? String(e.order.status).toLowerCase() : null,
-  category: String(e.category || 'other').toLowerCase(),
-  amount: num(e.amount),
-  paidAmount: num(e.paidAmount),
-  paymentStatus: String(e.paymentStatus || 'pending').toLowerCase(),
-  paymentDate: str(e.paymentDate),
-  createdAt: str(e.createdAt),
-  recipient: str(e.recipient),
-  description: str(e.description),
-  isBulkExpense: !!e.isBulkExpense,
-  allocations: Array.isArray(e.bulkAllocations)
-    ? e.bulkAllocations
-        .filter((a: any) => a && a.orderId)
-        .map((a: any) => ({ orderId: String(a.orderId), amount: num(a.amount) }))
-    : [],
-});
+const toExpense = (e: any): AnalyticsExpense => {
+  const amount = num(e.amount);
+  const paymentStatus = String(e.paymentStatus || 'pending').toLowerCase();
+  const hasExplicitPaid = e.paidAmount !== null && e.paidAmount !== undefined && e.paidAmount !== '';
+  return {
+    id: String(e.id),
+    orderId: str(e.orderId),
+    orderStatus: e.order?.status ? String(e.order.status).toLowerCase() : null,
+    category: String(e.category || 'other').toLowerCase(),
+    amount,
+    paidAmount: hasExplicitPaid ? num(e.paidAmount) : paymentStatus === 'paid' ? amount : 0,
+    paymentStatus,
+    paymentDate: str(e.paymentDate),
+    createdAt: str(e.createdAt),
+    recipient: str(e.recipient),
+    description: str(e.description),
+    isBulkExpense: !!e.isBulkExpense,
+    allocations: Array.isArray(e.bulkAllocations)
+      ? e.bulkAllocations
+          .filter((a: any) => a && a.orderId)
+          .map((a: any) => ({ orderId: String(a.orderId), amount: num(a.amount) }))
+      : [],
+  };
+};
 
 export const analyticsApi = apiSlice.injectEndpoints({
   overrideExisting: true,

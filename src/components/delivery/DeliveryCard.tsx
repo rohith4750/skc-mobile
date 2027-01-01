@@ -18,7 +18,9 @@ const DeliveryCard = ({ stop, todayKey, onPress, onCall, onRoute, muted }: Props
   const isToday = stop.dateKey === todayKey;
   const out = isOutForDelivery(stop.status);
   const dayLabel = formatDayLabel(stop.date, todayKey);
-  const [timeMain, timeSuffix] = (stop.timeLabel || '').split(' ');
+  const timeMatch = (stop.timeLabel || '').match(/^(\d{1,2}:\d{2})\s+(AM|PM)$/i);
+  const timeMain = timeMatch ? timeMatch[1] : stop.timeLabel || '';
+  const timeSuffix = timeMatch ? timeMatch[2].toUpperCase() : '';
   const subtitleParts = [stop.customerName, stop.sessionLabel || stop.eventName].filter(Boolean);
 
   const body = (

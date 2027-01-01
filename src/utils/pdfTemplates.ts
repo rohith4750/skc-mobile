@@ -1,14 +1,34 @@
 import { Colors } from '../theme/colors';
 
+const esc = (val: unknown) =>
+  String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
+const money = (v: unknown) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? `₹${n.toLocaleString('en-IN')}` : '—';
+};
+
 export const generateInvoiceHTML = (bill: any) => {
-  const itemsHtml = bill.order?.items?.map((item: any) => `
+  const itemsHtml = bill.order?.items?.map((item: any) => {
+    const hasPrice = item.price !== null && item.price !== undefined && item.price !== '' && Number.isFinite(Number(item.price));
+    const qty = Number(item.quantity);
+    const safeQty = Number.isFinite(qty) ? qty : 0;
+    return `
     <tr>
-      <td>${item.menuItem?.name || item.name}</td>
-      <td style="text-align: center;">${item.quantity} ${item.unit || ''}</td>
-      <td style="text-align: right;">₹${Number(item.price).toLocaleString('en-IN')}</td>
-      <td style="text-align: right;">₹${(Number(item.price) * Number(item.quantity)).toLocaleString('en-IN')}</td>
+      <td>${esc(item.menuItem?.name || item.name || 'Item')}</td>
+      <td style="text-align: center;">${safeQty} ${esc(item.unit || '')}</td>
+      <td style="text-align: right;">${hasPrice ? money(item.price) : '—'}</td>
+      <td style="text-align: right;">${hasPrice ? money(Number(item.price) * safeQty) : '—'}</td>
     </tr>
-  `).join('') || '';
+  `;
+  }).join('') || '';
+  const billDate = bill.createdAt ? new Date(bill.createdAt) : null;
+  const billDateStr = billDate && !isNaN(billDate.getTime()) ? billDate.toLocaleDateString('en-IN') : '—';
 
   return `
     <!DOCTYPE html>
@@ -50,16 +70,16 @@ export const generateInvoiceHTML = (bill: any) => {
           </div>
           <div class="bill-details">
             <h1>INVOICE</h1>
-            <p>#${bill.id.slice(-6).toUpperCase()}</p>
-            <p>Date: ${new Date(bill.createdAt).toLocaleDateString()}</p>
+            <p>#${esc(String(bill.id || '').slice(-6).toUpperCase())}</p>
+            <p>Date: ${esc(billDateStr)}</p>
           </div>
         </div>
 
         <div class="customer-section">
           <h3>Billed To</h3>
-          <p class="customer-name">${bill.order?.customer?.name || 'Valued Customer'}</p>
-          <p class="customer-info">${bill.order?.customer?.phone || ''}</p>
-          <p class="customer-info">${bill.order?.address || ''}</p>
+          <p class="customer-name">${esc(bill.order?.customer?.name || 'Valued Customer')}</p>
+          <p class="customer-info">${esc(bill.order?.customer?.phone || '')}</p>
+          <p class="customer-info">${esc(bill.order?.address || '')}</p>
         </div>
 
         <table>
@@ -80,22 +100,22 @@ export const generateInvoiceHTML = (bill: any) => {
           <div class="summary-table">
             <div class="summary-row">
               <span class="summary-label">Subtotal</span>
-              <span>₹${Number(bill.totalAmount).toLocaleString('en-IN')}</span>
+              <span>${money(bill.totalAmount ?? 0)}</span>
             </div>
             <div class="summary-row">
               <span class="summary-label">Paid Amount</span>
-              <span style="color: #2E7D32;">₹${Number(bill.paidAmount || 0).toLocaleString('en-IN')}</span>
+              <span style="color: #2E7D32;">${money(bill.paidAmount ?? 0)}</span>
             </div>
             <div class="summary-row total">
               <span>BALANCE DUE</span>
-              <span>₹${Number(bill.remainingAmount || bill.dueAmount || 0).toLocaleString('en-IN')}</span>
+              <span>${money(bill.remainingAmount ?? bill.dueAmount ?? 0)}</span>
             </div>
           </div>
         </div>
 
         <div class="footer">
           <p>Thank you for choosing SKC Caterers!</p>
-          <p>For any queries, please contact us at +91 99999 99999</p>
+          <p>For any queries, please contact us at 9866525102, 9963691393</p>
         </div>
       </body>
     </html>
@@ -103,8 +123,9 @@ export const generateInvoiceHTML = (bill: any) => {
 };
 
 export const generateMenuHTML = (menuItems: any[]) => {
-  const categorized = menuItems.reduce((acc: any, item: any) => {
-    const type = item.type?.[0] || 'GENERAL';
+  const activeItems = (Array.isArray(menuItems) ? menuItems : []).filter((item) => item && item.isActive !== false);
+  const categorized = activeItems.reduce((acc: any, item: any) => {
+    const type = Array.isArray(item.type) ? (item.type[0] || 'GENERAL') : (item.type || 'GENERAL');
     if (!acc[type]) acc[type] = [];
     acc[type].push(item);
     return acc;
@@ -112,19 +133,22 @@ export const generateMenuHTML = (menuItems: any[]) => {
 
   const sectionsHtml = Object.keys(categorized).map(type => `
     <div class="menu-section">
-      <h2 class="section-title">${type}</h2>
+      <h2 class="section-title">${esc(type)}</h2>
       <div class="items-grid">
-        ${categorized[type].map((item: any) => `
+        ${categorized[type].map((item: any) => {
+          const hasPrice = item.price !== null && item.price !== undefined && item.price !== '' && Number.isFinite(Number(item.price));
+          return `
           <div class="menu-item">
             <div class="item-main">
-              <span class="item-name">${item.name}</span>
+              <span class="item-name">${esc(item.name)}</span>
               <span class="item-dots"></span>
-              <span class="item-price">₹${item.price}</span>
+              <span class="item-price">${hasPrice ? money(item.price) : ''}</span>
             </div>
-            ${item.nameTelugu ? `<div class="item-telugu">${item.nameTelugu}</div>` : ''}
-            <div class="item-desc">${item.description || ''}</div>
+            ${item.nameTelugu ? `<div class="item-telugu">${esc(item.nameTelugu)}</div>` : ''}
+            <div class="item-desc">${esc(item.description || '')}</div>
           </div>
-        `).join('')}
+        `;
+        }).join('')}
       </div>
     </div>
   `).join('');

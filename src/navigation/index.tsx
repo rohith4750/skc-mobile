@@ -38,7 +38,7 @@ import HallExpensesScreen from '../screens/HallExpensesScreen';
 
 import { useAuth } from '../services/AuthContext';
 import { Colors } from '../theme/colors';
-import { hasPermission, Permissions } from '../utils/rbac';
+import { hasPermission, Permissions, UserRole } from '../utils/rbac';
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
@@ -50,54 +50,77 @@ const stackOptions = {
 };
 
 /**
- * Order screens are registered in every stack that opens orders, so opening an order
- * from Bills / Delivery / a More screen stays in that tab and Back returns to it.
+ * Order screens are registered in stacks that open orders, gated by permission so
+ * restricted roles cannot reach NewOrder or OrderDetail without access.
  */
-const orderScreens = (
-  <>
-    <Stack.Screen name="OrderDetail" component={OrderDetailScreen} />
-    <Stack.Screen name="NewOrder" component={NewOrderScreen} />
-  </>
-);
+const useOrderScreens = () => {
+  const { user } = useAuth();
+  const canViewOrder =
+    hasPermission(user?.role, Permissions.VIEW_ORDERS_TAB) ||
+    hasPermission(user?.role, Permissions.VIEW_DELIVERY_TAB) ||
+    hasPermission(user?.role, Permissions.VIEW_BILLS_TAB);
+  const canCreateOrder = hasPermission(user?.role, Permissions.CREATE_ORDER);
+
+  return (
+    <>
+      {canViewOrder && <Stack.Screen name="OrderDetail" component={OrderDetailScreen} />}
+      {canCreateOrder && <Stack.Screen name="NewOrder" component={NewOrderScreen} />}
+    </>
+  );
+};
 
 // --- Nested Stacks ---
 
-const OrdersStack = () => (
-  <Stack.Navigator screenOptions={stackOptions}>
-    <Stack.Screen name="OrdersHome" component={OrdersScreen} />
-    {orderScreens}
-  </Stack.Navigator>
-);
+const OrdersStack = () => {
+  const orderScreens = useOrderScreens();
+  return (
+    <Stack.Navigator screenOptions={stackOptions}>
+      <Stack.Screen name="OrdersHome" component={OrdersScreen} />
+      {orderScreens}
+    </Stack.Navigator>
+  );
+};
 
-const BillsStack = () => (
-  <Stack.Navigator screenOptions={stackOptions}>
-    <Stack.Screen name="BillsHome" component={BillsScreen} />
-    {orderScreens}
-  </Stack.Navigator>
-);
+const BillsStack = () => {
+  const orderScreens = useOrderScreens();
+  return (
+    <Stack.Navigator screenOptions={stackOptions}>
+      <Stack.Screen name="BillsHome" component={BillsScreen} />
+      {orderScreens}
+    </Stack.Navigator>
+  );
+};
 
-const DeliveryStack = () => (
-  <Stack.Navigator screenOptions={stackOptions}>
-    <Stack.Screen name="DeliveryHome" component={DeliveryScreen} />
-    {orderScreens}
-  </Stack.Navigator>
-);
+const DeliveryStack = () => {
+  const orderScreens = useOrderScreens();
+  return (
+    <Stack.Navigator screenOptions={stackOptions}>
+      <Stack.Screen name="DeliveryHome" component={DeliveryScreen} />
+      {orderScreens}
+    </Stack.Navigator>
+  );
+};
 
 const MoreStack = () => {
   const { user } = useAuth();
+  const orderScreens = useOrderScreens();
   const can = (p: (typeof Permissions)[keyof typeof Permissions]) => hasPermission(user?.role, p);
 
   return (
     <Stack.Navigator screenOptions={stackOptions}>
       <Stack.Screen name="MoreGrid" component={MoreScreen} />
       {orderScreens}
-      <Stack.Screen name="Customers" component={CustomersScreen} />
-      <Stack.Screen name="CustomerForm" component={CustomerFormScreen} />
-      <Stack.Screen name="Stock" component={StockScreen} />
-      <Stack.Screen name="MenuItemForm" component={MenuItemFormScreen} />
-      <Stack.Screen name="Materials" component={MaterialsScreen} />
-      <Stack.Screen name="Expenses" component={ExpensesScreen} />
-      <Stack.Screen name="Supervisors" component={SupervisorsScreen} />
+      {can(Permissions.VIEW_CUSTOMERS) && <Stack.Screen name="Customers" component={CustomersScreen} />}
+      {can(Permissions.MANAGE_CUSTOMERS) && <Stack.Screen name="CustomerForm" component={CustomerFormScreen} />}
+      {can(Permissions.MANAGE_MENU_STOCK) && (
+        <>
+          <Stack.Screen name="Stock" component={StockScreen} />
+          <Stack.Screen name="MenuItemForm" component={MenuItemFormScreen} />
+        </>
+      )}
+      {can(Permissions.MANAGE_INVENTORY) && <Stack.Screen name="Materials" component={MaterialsScreen} />}
+      {can(Permissions.MANAGE_EXPENSES) && <Stack.Screen name="Expenses" component={ExpensesScreen} />}
+      {can(Permissions.MANAGE_WORKFORCE) && <Stack.Screen name="Supervisors" component={SupervisorsScreen} />}
 
       {/* Feature areas: only registered for roles that may use them */}
       {can(Permissions.VIEW_EVENT_CALENDAR) && <Stack.Screen name="EventCalendar" component={EventCalendarScreen} />}
@@ -153,7 +176,7 @@ const MainTabs = () => {
   const canViewDelivery = hasPermission(user?.role, Permissions.VIEW_DELIVERY_TAB);
 
   // Supervisor: only order details and customer details. No Home dashboard (it is built around money).
-  if ((user?.role || '').toLowerCase() === 'supervisor') {
+  if (hasPermission(user?.role, [UserRole.SUPERVISOR])) {
     return (
       <Tab.Navigator tabBar={(props) => <TabBar {...props} />} screenOptions={{ headerShown: false }} initialRouteName="Orders">
         <Tab.Screen name="Orders" component={OrdersStack} listeners={resetToFirst('Orders', 'OrdersHome')} />

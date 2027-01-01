@@ -56,6 +56,9 @@ const OrderFinancialsScreen = ({ navigation, route }: any) => {
   const hasScope = !!(scopeFrom && scopeTo && !isNaN(scopeFrom.getTime()) && !isNaN(scopeTo.getTime()));
 
   const [scoped, setScoped] = useState(hasScope);
+  React.useEffect(() => {
+    setScoped(hasScope);
+  }, [hasScope, params?.from, params?.to]);
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState<SortKey>('profit');
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -84,7 +87,12 @@ const OrderFinancialsScreen = ({ navigation, route }: any) => {
     const sorted = [...filtered];
     if (sort === 'profit') sorted.sort((a, b) => b.profit - a.profit);
     if (sort === 'margin')
-      sorted.sort((a, b) => (a.margin === null ? 1 : b.margin === null ? -1 : a.margin - b.margin));
+      sorted.sort((a, b) => {
+        if (a.margin === null && b.margin === null) return 0;
+        if (a.margin === null) return 1;
+        if (b.margin === null) return -1;
+        return a.margin - b.margin;
+      });
     if (sort === 'recent') sorted.sort((a, b) => (b.date?.getTime() || 0) - (a.date?.getTime() || 0));
     return sorted;
   }, [inScope, search, sort]);

@@ -25,6 +25,8 @@ export const orderApi = apiSlice.injectEndpoints({
       invalidatesTags: (_result, _error, { id }) => [
         { type: 'Order', id },
         'Order',
+        'KitchenPrep',
+        'Alert',
       ],
     }),
     createOrder: builder.mutation<Order, any>({
@@ -33,7 +35,7 @@ export const orderApi = apiSlice.injectEndpoints({
         method: 'POST',
         body: newOrder,
       }),
-      invalidatesTags: ['Order'],
+      invalidatesTags: ['Order', 'KitchenPrep', 'Alert'],
     }),
     updateOrder: builder.mutation<Order, { id: string; [key: string]: any }>({
       query: ({ id, ...patch }) => ({
@@ -44,6 +46,8 @@ export const orderApi = apiSlice.injectEndpoints({
       invalidatesTags: (_result, _error, { id }) => [
         { type: 'Order', id },
         'Order',
+        'KitchenPrep',
+        'Alert',
       ],
     }),
     deleteOrder: builder.mutation<{ success: boolean }, string>({
@@ -51,7 +55,7 @@ export const orderApi = apiSlice.injectEndpoints({
         url: `orders/${id}`,
         method: 'DELETE',
       }),
-      invalidatesTags: ['Order'],
+      invalidatesTags: ['Order', 'KitchenPrep', 'Alert'],
     }),
     sendOrderEmail: builder.mutation<{ success: boolean }, string>({
       query: (id) => ({

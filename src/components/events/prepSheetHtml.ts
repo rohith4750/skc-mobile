@@ -16,10 +16,10 @@ const itemRows = (items: PrepItem[]) =>
     .map((item, idx) => {
       const notes = item.orders
         .filter((o) => o.customization)
-        .map((o) => `<div class="note">#${esc(o.serialNumber ?? '')} ${esc(o.customerName)}: ${esc(o.customization)}</div>`)
+        .map((o) => `<div class="note">${o.serialNumber ? `#${esc(o.serialNumber)} ` : ''}${esc(o.customerName)}: ${esc(o.customization)}</div>`)
         .join('');
       const orders = item.orders
-        .map((o) => `#${esc(o.serialNumber ?? '')} ${esc(o.customerName)}${o.plates ? ` (${o.plates})` : ''}`)
+        .map((o) => `${o.serialNumber ? `#${esc(o.serialNumber)} ` : ''}${esc(o.customerName)}${o.plates ? ` (${o.plates})` : ''}`)
         .join(', ');
       return `
         <tr>

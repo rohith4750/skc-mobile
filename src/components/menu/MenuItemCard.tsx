@@ -18,7 +18,7 @@ const MAX_TAGS = 2;
 const MenuItemCard = ({ item, pending, onEdit, onToggle }: Props) => {
   const active = !!item.isActive;
   const price = formatPrice(item.price);
-  const types = (item.type || []).filter(Boolean);
+  const types = (Array.isArray(item.type) ? item.type : item.type ? [String(item.type)] : []).filter(Boolean);
   const nonVeg = isNonVeg(item);
 
   return (

@@ -59,7 +59,7 @@ const MaterialsScreen = ({ navigation }: any) => {
     () =>
       vessels.map((item) => {
         const qty = toNum(item.quantity) ?? 0;
-        const min = toNum(item.minQuantity ?? item.minimumQuantity);
+        const min = toNum(item.minQuantity) ?? toNum(item.minimumQuantity);
         return { item, qty, min, max: null, level: getStockLevel(qty, min) };
       }),
     [vessels]
@@ -78,6 +78,13 @@ const MaterialsScreen = ({ navigation }: any) => {
     });
     return Array.from(map.entries()).sort((a, b) => b[1] - a[1]);
   }, [rows]);
+
+  React.useEffect(() => {
+    if (lowOnly && lowCount === 0) setLowOnly(false);
+    if (category !== ALL && (categoryCounts.length <= 1 || !categoryCounts.some(([k]) => k === category))) {
+      setCategory(ALL);
+    }
+  }, [lowOnly, lowCount, category, categoryCounts]);
 
   const filteredRows = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();

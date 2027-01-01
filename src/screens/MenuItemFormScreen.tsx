@@ -22,6 +22,7 @@ type FormState = {
   types: string[];
   price: string;
   description: string;
+  descriptionTelugu: string;
   unit: string;
   isCommon: boolean;
   isActive: boolean;
@@ -45,8 +46,9 @@ const MenuItemFormScreen = ({ route, navigation }: any) => {
     name: editItem?.name || '',
     nameTelugu: editItem?.nameTelugu || '',
     types: initialTypes,
-    price: editItem?.price !== undefined && editItem?.price !== null ? String(editItem.price) : '',
+    price: editItem?.price !== undefined && editItem?.price !== null && editItem?.price !== '' ? String(editItem.price) : '',
     description: editItem?.description || '',
+    descriptionTelugu: editItem?.descriptionTelugu || '',
     unit: editItem?.unit || 'PLATE',
     isCommon: editItem?.isCommon ?? false,
     isActive: editItem?.isActive ?? true,
@@ -100,13 +102,16 @@ const MenuItemFormScreen = ({ route, navigation }: any) => {
     }
 
     try {
+      const trimmedPrice = data.price.trim();
+      const parsedPrice = trimmedPrice === '' ? null : Number(trimmedPrice);
       const payload = {
         name: data.name.trim(),
         nameTelugu: data.nameTelugu.trim(),
         type: data.types,
-        price: parseFloat(data.price) || 0,
+        price: parsedPrice !== null && Number.isFinite(parsedPrice) ? parsedPrice : undefined,
         unit: data.unit.trim(),
         description: data.description,
+        descriptionTelugu: data.descriptionTelugu,
         isCommon: data.isCommon,
         isActive: data.isActive,
       };
@@ -148,11 +153,25 @@ const MenuItemFormScreen = ({ route, navigation }: any) => {
                 { text: 'Cancel', style: 'cancel' },
                 {
                   text: 'Deactivate',
-                  onPress: () => {
-                    // Pass the override directly: setState is async, so the old code saved
-                    // the stale form with isActive still true and nothing was deactivated.
-                    setFormData((prev) => ({ ...prev, isActive: false }));
-                    handleSave({ isActive: false });
+                  onPress: async () => {
+                    try {
+                      await updateMenuItem({
+                        id: editItem.id,
+                        name: editItem.name,
+                        nameTelugu: editItem.nameTelugu,
+                        type: initialTypes,
+                        description: editItem.description,
+                        descriptionTelugu: editItem.descriptionTelugu,
+                        price: editItem.price !== undefined && editItem.price !== null && editItem.price !== '' ? Number(editItem.price) : undefined,
+                        unit: editItem.unit,
+                        isCommon: editItem.isCommon,
+                        isActive: false,
+                      }).unwrap();
+                      showToast('Dish deactivated', 'success');
+                      navigation.goBack();
+                    } catch (err: any) {
+                      showToast(err?.data?.error || "Couldn't deactivate this dish", 'error');
+                    }
                   },
                 },
               ]);

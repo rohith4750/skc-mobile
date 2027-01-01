@@ -28,6 +28,8 @@ import {
   Milk,
 } from 'lucide-react-native';
 import { Colors, Gradients, Radii, Shadows, Spacing } from '../theme/colors';
+import { useDispatch } from 'react-redux';
+import { apiSlice } from '../services/apiSlice';
 import { useAuth } from '../services/AuthContext';
 import { useToast } from '../components/Toast';
 import { hasPermission, Permissions } from '../utils/rbac';
@@ -37,6 +39,7 @@ const LOGO = require('../assets/icon.png');
 
 const MoreScreen = ({ navigation }: any) => {
   const insets = useSafeAreaInsets();
+  const dispatch = useDispatch();
   const { signOut, user } = useAuth();
   const { showToast } = useToast();
 
@@ -93,17 +96,39 @@ const MoreScreen = ({ navigation }: any) => {
       label: 'Sync data & cache',
       hint: 'Refresh local orders and menu data',
       icon: RefreshCw,
-      onPress: () => showToast('App synced & cache refreshed successfully!', 'success'),
+      onPress: () => {
+        dispatch(
+          apiSlice.util.invalidateTags([
+            'Order',
+            'Customer',
+            'Product',
+            'Stock',
+            'Material',
+            'Supervisor',
+            'Expense',
+            'Workforce',
+            'Analytics',
+            'Event',
+            'KitchenPrep',
+            'Enquiry',
+            'Quotation',
+            'WorkforcePayment',
+            'User',
+            'Alert',
+          ])
+        );
+        showToast('Data refresh started', 'success');
+      },
     },
     {
       id: 'Security',
       label: 'Account details',
-      hint: `Signed in as ${user?.role ? user.role.replace(/_/g, ' ') : 'manager'}`,
+      hint: `Signed in as ${user?.role ? user.role.replace(/_/g, ' ') : 'staff'}`,
       icon: ShieldCheck,
       onPress: () =>
         Alert.alert(
           'Account Details',
-          `Logged in as: ${user?.username || 'User'}\nRole: ${user?.role?.toUpperCase() || 'MANAGER'}`,
+          `Logged in as: ${user?.username || 'User'}\nRole: ${(user?.role || 'staff').replace(/_/g, ' ').toUpperCase()}`,
           [{ text: 'OK' }]
         ),
     },
@@ -131,7 +156,7 @@ const MoreScreen = ({ navigation }: any) => {
       { text: 'Sign out', style: 'destructive', onPress: signOut },
     ]);
 
-  const roleLabel = (user?.role || 'manager').replace(/_/g, ' ');
+  const roleLabel = (user?.role || 'staff').replace(/_/g, ' ');
 
   return (
     <View style={styles.container}>
@@ -340,7 +365,7 @@ const styles = StyleSheet.create({
   /* 2-Column Balanced Module Grid */
   grid2Col: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   moduleCard: {
-    width: '48.5%',
+    width: '48%',
     backgroundColor: Colors.surface,
     borderRadius: Radii.xl,
     padding: 14,

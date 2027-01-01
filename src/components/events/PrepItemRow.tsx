@@ -79,8 +79,12 @@ const PrepItemRow = ({ item, expanded, onToggle, onOpenOrder, showMeal, isLast }
                 {!!line.customization && <Text style={styles.note}>Note: {line.customization}</Text>}
               </View>
               <Text style={styles.lineQty}>
-                {line.plates > 0 ? `${line.plates} pl` : ''}
-                {line.quantity > 1 || item.unit ? `${line.plates > 0 ? ' · ' : ''}×${line.quantity}` : ''}
+                {[
+                  line.plates > 0 ? `${line.plates} pl` : '',
+                  line.quantity > 1 || item.unit ? `${line.quantity}${item.unit ? ` ${item.unit}` : ''}` : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · ') || `×${line.quantity}`}
               </Text>
             </Pressable>
           ))}

@@ -9,7 +9,6 @@ const rawBaseQuery = fetchBaseQuery({
     const token = await AsyncStorage.getItem('auth_token');
     if (token && token.trim()) {
       headers.set('Authorization', `Bearer ${token.trim()}`);
-      headers.set('authorization', `Bearer ${token.trim()}`);
     }
     return headers;
   },

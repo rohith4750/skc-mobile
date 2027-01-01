@@ -16,9 +16,9 @@ export const stockApi = apiSlice.injectEndpoints({
   endpoints: (builder) => ({
     getStock: builder.query<StockItem[], void>({
       query: () => '/stock',
-      providesTags: ['Stock'],
+      providesTags: ['Stock', 'Material'],
       transformResponse: (response: any) => {
-        const data = response.data || response;
+        const data = response?.data ?? response;
         return Array.isArray(data) ? data : [];
       },
     }),
@@ -32,7 +32,7 @@ export const stockApi = apiSlice.injectEndpoints({
         method: 'POST',
         body: item,
       }),
-      invalidatesTags: ['Stock'],
+      invalidatesTags: ['Stock', 'Material'],
     }),
     updateStockItem: builder.mutation<StockItem, Partial<StockItem> & { id: string }>({
       query: ({ id, ...patch }) => ({
@@ -40,14 +40,14 @@ export const stockApi = apiSlice.injectEndpoints({
         method: 'PATCH',
         body: patch,
       }),
-      invalidatesTags: (_result, _error, { id }) => [{ type: 'Stock', id }, 'Stock'],
+      invalidatesTags: (_result, _error, { id }) => [{ type: 'Stock', id }, 'Stock', 'Material'],
     }),
     deleteStockItem: builder.mutation<{ success: boolean }, string>({
       query: (id) => ({
         url: `/stock/${id}`,
         method: 'DELETE',
       }),
-      invalidatesTags: ['Stock'],
+      invalidatesTags: ['Stock', 'Material'],
     }),
   }),
 });

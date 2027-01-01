@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useMemo } from 'react';
+import React, { useState, useCallback, useMemo, useEffect } from 'react';
 import { StyleSheet, View, FlatList, RefreshControl, ScrollView, ActivityIndicator } from 'react-native';
 import { AlertTriangle, EyeOff, FileDown, Plus, UtensilsCrossed } from 'lucide-react-native';
 import { Colors, Radii, Shadows, Spacing } from '../theme/colors';
@@ -55,7 +55,7 @@ const StockScreen = ({ navigation }: any) => {
           type: item.type,
           description: item.description,
           descriptionTelugu: item.descriptionTelugu,
-          price: item.price !== undefined && item.price !== null ? Number(item.price) : undefined,
+          price: item.price !== undefined && item.price !== null && String(item.price).trim() !== '' ? Number(item.price) : undefined,
           unit: item.unit,
           isCommon: item.isCommon,
           isActive: next,
@@ -77,7 +77,8 @@ const StockScreen = ({ navigation }: any) => {
   const handleExport = useCallback(async () => {
     setExporting(true);
     try {
-      const success = await exportMenuToPDF(stock);
+      const activeItems = stock.filter((i) => i.isActive);
+      const success = await exportMenuToPDF(activeItems);
       if (!success) showToast('Failed to export menu', 'error');
     } finally {
       setExporting(false);
@@ -88,18 +89,27 @@ const StockScreen = ({ navigation }: any) => {
   const hiddenCount = useMemo(() => stock.filter((i) => !i.isActive).length, [stock]);
   const liveCount = stock.length - hiddenCount;
 
+  useEffect(() => {
+    if (activeCategory === HIDDEN && hiddenCount === 0) {
+      setActiveCategory(ALL);
+    } else if (activeCategory !== ALL && activeCategory !== HIDDEN && !categories.some((c) => c.key === activeCategory)) {
+      setActiveCategory(ALL);
+    }
+  }, [activeCategory, hiddenCount, categories]);
+
   const filteredMenu = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return stock.filter((item) => {
+      const types = Array.isArray(item.type) ? item.type : item.type ? [String(item.type)] : [];
       const matchesSearch =
         !q ||
         item.name?.toLowerCase().includes(q) ||
         item.nameTelugu?.toLowerCase().includes(q) ||
-        (item.type || []).some((t) => typeLabel(t).toLowerCase().includes(q));
+        types.some((t) => typeLabel(t).toLowerCase().includes(q));
       if (!matchesSearch) return false;
       if (activeCategory === ALL) return true;
       if (activeCategory === HIDDEN) return !item.isActive;
-      return (item.type || []).some((t) => typeKey(t) === activeCategory);
+      return types.some((t) => typeKey(t) === activeCategory);
     });
   }, [stock, searchQuery, activeCategory]);
 

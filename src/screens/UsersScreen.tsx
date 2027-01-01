@@ -152,6 +152,10 @@ const UsersScreen = ({ navigation }: any) => {
 
   const hasFilter = filter !== 'all' || search.trim().length > 0;
 
+  React.useEffect(() => {
+    if (filter === 'inactive' && counts.inactive === 0) setFilter('all');
+  }, [filter, counts.inactive]);
+
   return (
     <View style={teamStyles.canvas}>
       <ScreenHeader

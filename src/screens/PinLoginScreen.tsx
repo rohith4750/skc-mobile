@@ -35,6 +35,8 @@ const PinLoginScreen = () => {
   const [pin, setPin] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const pinRef = useRef('');
+  const submittingRef = useRef(false);
   const shake = useRef(new Animated.Value(0)).current;
 
   // 4 rows of keys take ~46% of the screen, clamped to a comfortable touch size
@@ -51,6 +53,8 @@ const PinLoginScreen = () => {
   };
 
   const submit = async (value: string) => {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     setLoading(true);
     setError('');
     try {
@@ -60,27 +64,33 @@ const PinLoginScreen = () => {
         // AuthContext swaps the navigator to the main app
       } else {
         setError(res?.message || 'Incorrect PIN');
+        pinRef.current = '';
         setPin('');
         shakeDots();
       }
     } catch {
       setError('Connection error. Please try again.');
+      pinRef.current = '';
       setPin('');
       shakeDots();
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   };
 
   const pressKey = (key: (typeof KEYS)[number]) => {
-    if (loading || key === '') return;
+    if (submittingRef.current || loading || key === '') return;
     setError('');
     if (key === 'back') {
-      setPin((p) => p.slice(0, -1));
+      const next = pinRef.current.slice(0, -1);
+      pinRef.current = next;
+      setPin(next);
       return;
     }
-    if (pin.length >= PIN_LENGTH) return;
-    const next = pin + key;
+    if (pinRef.current.length >= PIN_LENGTH) return;
+    const next = pinRef.current + key;
+    pinRef.current = next;
     setPin(next);
     if (next.length === PIN_LENGTH) submit(next);
   };

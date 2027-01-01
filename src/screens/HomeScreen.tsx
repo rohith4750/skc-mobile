@@ -57,11 +57,16 @@ const TIMEFRAMES: { key: Timeframe; label: string }[] = [
   { key: 'all', label: 'All time' },
 ];
 
-const isCancelled = (o: any) => (o.status || '').toLowerCase() === 'cancelled';
+const isExcludedFromRevenue = (o: any) => {
+  const s = (o?.status || '').toLowerCase();
+  return s === 'cancelled' || s === 'quotation';
+};
 const orderDate = (o: any) => {
-  const v = o.eventDate || o.createdAt;
+  const v = o?.eventDate || o?.createdAt;
   if (!v) return null;
-  const d = new Date(v);
+  const s = String(v).trim();
+  const literal = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:$|T00:00(?::00(?:\.0+)?)?(?:Z|[+-]00:?00)?$)/);
+  const d = literal ? new Date(Number(literal[1]), Number(literal[2]) - 1, Number(literal[3])) : new Date(s);
   return isNaN(d.getTime()) ? null : d;
 };
 
@@ -98,15 +103,17 @@ const HomeScreen = ({ navigation }: any) => {
   const canSeeMoney = hasPermission(user?.role, Permissions.VIEW_DASHBOARD_STATS);
   const canViewOrders = hasPermission(user?.role, Permissions.VIEW_ORDERS_TAB);
   const canCreateOrder = hasPermission(user?.role, Permissions.CREATE_ORDER);
+  const canViewCustomers = hasPermission(user?.role, Permissions.VIEW_CUSTOMERS);
+  const canViewMenu = hasPermission(user?.role, Permissions.MANAGE_MENU_STOCK);
 
   const { data: dashboardData, isLoading: loadingDashboard, isFetching, refetch: refetchDashboard } =
-    useGetMobileDashboardQuery(undefined, { refetchOnMountOrArgChange: true });
+    useGetMobileDashboardQuery(undefined, { skip: !canSeeMoney && !canViewOrders, refetchOnMountOrArgChange: true });
   const { data: allOrders = [], isLoading: loadingOrders, refetch: refetchOrders } =
-    useGetOrdersQuery(undefined, { refetchOnMountOrArgChange: true });
+    useGetOrdersQuery(undefined, { skip: !canViewOrders && !canSeeMoney, refetchOnMountOrArgChange: true });
   const { data: customersList = [], refetch: refetchCustomers } =
-    useGetCustomersQuery(undefined, { refetchOnMountOrArgChange: true });
+    useGetCustomersQuery(undefined, { skip: !canViewCustomers, refetchOnMountOrArgChange: true });
   const { data: menuList = [], refetch: refetchMenu } =
-    useGetMenuQuery(undefined, { refetchOnMountOrArgChange: true });
+    useGetMenuQuery(undefined, { skip: !canViewMenu, refetchOnMountOrArgChange: true });
 
   const canViewAlerts = hasPermission(user?.role, Permissions.VIEW_ALERTS);
   const canViewCalendar = hasPermission(user?.role, Permissions.VIEW_EVENT_CALENDAR);
@@ -118,18 +125,18 @@ const HomeScreen = ({ navigation }: any) => {
   const urgentAlerts = (alertsData?.summary?.critical || 0) + (alertsData?.summary?.high || 0);
 
   const onRefresh = () => {
-    refetchDashboard();
-    refetchOrders();
-    refetchCustomers();
-    refetchMenu();
+    if (canSeeMoney || canViewOrders) refetchDashboard();
+    if (canViewOrders || canSeeMoney) refetchOrders();
+    if (canViewCustomers) refetchCustomers();
+    if (canViewMenu) refetchMenu();
     if (canViewAlerts) refetchAlerts();
   };
 
-  const stats = (dashboardData as any)?.data?.overview || (dashboardData as any)?.overview;
+  const stats = (dashboardData as any)?.data?.overview || (dashboardData as any)?.overview || (dashboardData as any)?.stats;
   const rawRecentOrders = (dashboardData as any)?.data?.recentOrders || (dashboardData as any)?.recentOrders;
   const recentOrders: any[] = (rawRecentOrders && rawRecentOrders.length > 0 ? rawRecentOrders : allOrders).slice(0, 5);
 
-  const activeOrders = useMemo(() => allOrders.filter((o: any) => !isCancelled(o)), [allOrders]);
+  const activeOrders = useMemo(() => allOrders.filter((o: any) => !isExcludedFromRevenue(o)), [allOrders]);
 
   const todayStats = useMemo(() => {
     const todayStr = new Date().toDateString();
@@ -163,26 +170,26 @@ const HomeScreen = ({ navigation }: any) => {
     if (timeframe === 'month') return { label: `${FULL_MONTH_NAMES[new Date().getMonth()]} revenue`, ...monthStats };
     if (timeframe === 'all') return { label: 'All-time revenue', ...allTimeStats };
     if (timeframe === 'custom') return { label: `${FULL_MONTH_NAMES[customMonth - 1]} ${customYear} revenue`, ...customStats };
-    // Today: prefer server-computed figures when present
+    // Today: prefer server-computed figures when provided (including legitimate 0 values)
     return {
       label: "Today's revenue",
-      totalAmount: stats?.todayTotalAmount > 0 ? stats.todayTotalAmount : todayStats.totalAmount,
-      collected: stats?.todayRevenue > 0 ? stats.todayRevenue : todayStats.collected,
-      pending: stats?.todayPendingAmount > 0 ? stats.todayPendingAmount : todayStats.pending,
-      count: stats?.todayOrders > 0 ? stats.todayOrders : todayStats.count,
+      totalAmount: stats?.todayTotalAmount != null ? Number(stats.todayTotalAmount) : todayStats.totalAmount,
+      collected: stats?.todayRevenue != null ? Number(stats.todayRevenue) : todayStats.collected,
+      pending: stats?.todayPendingAmount != null ? Number(stats.todayPendingAmount) : todayStats.pending,
+      count: stats?.todayOrders != null ? Number(stats.todayOrders) : todayStats.count,
     };
   }, [timeframe, stats, todayStats, monthStats, allTimeStats, customStats, customMonth, customYear]);
 
   const collectedPct = hero.totalAmount > 0 ? Math.min(1, hero.collected / hero.totalAmount) : 0;
 
   const counts = {
-    customers: stats?.customers > 0 ? stats.customers : customersList.length,
-    menuItems: stats?.menuItems > 0 ? stats.menuItems : menuList.length,
+    customers: stats?.customers != null ? Number(stats.customers) : customersList.length,
+    menuItems: stats?.menuItems != null ? Number(stats.menuItems) : menuList.length,
     active:
-      stats?.activeOrders > 0
-        ? stats.activeOrders
+      stats?.activeOrders != null
+        ? Number(stats.activeOrders)
         : allOrders.filter((o: any) => ['PENDING', 'IN_PROGRESS', 'IN PROGRESS', 'PREPARING'].includes((o.status || '').toUpperCase())).length,
-    outstanding: stats?.outstanding > 0 ? stats.outstanding : allTimeStats.pending,
+    outstanding: stats?.outstanding != null ? Number(stats.outstanding) : allTimeStats.pending,
   };
 
   const upcoming = useMemo(() => {
@@ -344,19 +351,29 @@ const HomeScreen = ({ navigation }: any) => {
           )}
 
           {/* ---------- Business overview ---------- */}
-          <SectionHeader title="Business overview" style={{ marginTop: 28 }} />
-          <View style={styles.tileGrid}>
-            <OverviewTile icon={Flame} tint={Colors.primary} bg={Colors.primaryLight} label="Active orders" value={String(counts.active)}
-              onPress={canViewOrders ? () => navigation.navigate('Orders', { screen: 'OrdersHome' }) : undefined} />
-            <OverviewTile icon={Users} tint={Colors.info} bg={Colors.infoLight} label="Customers" value={String(counts.customers)}
-              onPress={hasPermission(user?.role, Permissions.MANAGE_CUSTOMERS) ? () => navigation.navigate('MoreStack', { screen: 'Customers' }) : undefined} />
-            <OverviewTile icon={UtensilsCrossed} tint={Colors.success} bg={Colors.successLight} label="Menu items" value={String(counts.menuItems)}
-              onPress={hasPermission(user?.role, Permissions.MANAGE_MENU_STOCK) ? () => navigation.navigate('MoreStack', { screen: 'Stock' }) : undefined} />
-            {canSeeMoney && (
-              <OverviewTile icon={Wallet} tint={Colors.warning} bg={Colors.warningLight} label="Outstanding" value={formatINRCompact(counts.outstanding)}
-                onPress={hasPermission(user?.role, Permissions.VIEW_BILLS_TAB) ? () => navigation.navigate('Bills') : undefined} />
-            )}
-          </View>
+          {(canViewOrders || canViewCustomers || canViewMenu || canSeeMoney) && (
+            <>
+              <SectionHeader title="Business overview" style={{ marginTop: 28 }} />
+              <View style={styles.tileGrid}>
+                {canViewOrders && (
+                  <OverviewTile icon={Flame} tint={Colors.primary} bg={Colors.primaryLight} label="Active orders" value={String(counts.active)}
+                    onPress={() => navigation.navigate('Orders', { screen: 'OrdersHome' })} />
+                )}
+                {canViewCustomers && (
+                  <OverviewTile icon={Users} tint={Colors.info} bg={Colors.infoLight} label="Customers" value={String(counts.customers)}
+                    onPress={hasPermission(user?.role, Permissions.MANAGE_CUSTOMERS) ? () => navigation.navigate('MoreStack', { screen: 'Customers' }) : undefined} />
+                )}
+                {canViewMenu && (
+                  <OverviewTile icon={UtensilsCrossed} tint={Colors.success} bg={Colors.successLight} label="Menu items" value={String(counts.menuItems)}
+                    onPress={() => navigation.navigate('MoreStack', { screen: 'Stock' })} />
+                )}
+                {canSeeMoney && (
+                  <OverviewTile icon={Wallet} tint={Colors.warning} bg={Colors.warningLight} label="Outstanding" value={formatINRCompact(counts.outstanding)}
+                    onPress={hasPermission(user?.role, Permissions.VIEW_BILLS_TAB) ? () => navigation.navigate('Bills') : undefined} />
+                )}
+              </View>
+            </>
+          )}
 
           {/* ---------- Upcoming events ---------- */}
           {canViewOrders && (

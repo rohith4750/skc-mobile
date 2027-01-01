@@ -218,7 +218,11 @@ const SupervisorFormSheet = ({ visible, supervisor, onClose }: { visible: boolea
     const e: typeof errors = {};
     if (!form.name.trim()) e.name = 'Name is required';
     if (!form.phone.trim()) e.phone = 'Phone is required';
-    else if (!/^[0-9+\-() ]{8,15}$/.test(form.phone.trim())) e.phone = 'Enter a valid phone number';
+    else {
+      const p = form.phone.trim();
+      const digits = p.replace(/\D/g, '').length;
+      if (!/^[0-9+\-() ]{8,15}$/.test(p) || digits < 8 || digits > 15) e.phone = 'Enter a valid phone number';
+    }
     if (!form.email.trim()) e.email = 'Email is required';
     else if (!isValidEmail(form.email)) e.email = 'Enter a valid email address';
     if (!form.cateringServiceName.trim()) e.cateringServiceName = 'Service name is required';

@@ -65,7 +65,8 @@ const EnquiriesScreen = ({ navigation }: any) => {
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const qDigits = q.replace(/\D/g, '');
+    const isPhoneQuery = /^[0-9+\-() ]+$/.test(q) && q.replace(/\D/g, '').length >= 3;
+    const qDigits = isPhoneQuery ? q.replace(/\D/g, '') : '';
     return enquiries.filter((e) => {
       if (period !== 'all' && !periodOf(e).includes(period)) return false;
       if (source !== 'all' && sourceLabel(e.source) !== source) return false;
