@@ -1,73 +1,70 @@
 /**
- * SKC design tokens.
- * Brand: deep maroon + gold (from the logo), set on a clean neutral canvas
- * so content and food-style imagery stand out — the approach used by
- * modern ordering apps.
+ * SKC design tokens — Royal Ivory, Crimson-Maroon & Burnished Gold.
+ * Directly matched to the Srivatsasa & Koundinya Caterers official brand crest
+ * and heritage print identity (Pure Vegetarian Catering · Estd. 1989).
  */
 export const Colors = {
-  // Brand
-  primary: '#8B0A1F', // SKC maroon
-  primaryDark: '#5E0414',
-  primaryLight: '#FCEBEE', // tint — used as a background behind primary text
-  primarySoft: '#F7D4DA',
-  secondary: '#C9972B', // gold (deepened for legibility on white)
-  secondaryLight: '#F6E7C1',
-  accent: '#C9972B',
-  accentLight: '#FFF7E3',
+  // Brand (matched to official poster)
+  primary: '#7A0518', // Rich royal crimson-maroon
+  primaryDark: '#4D0310',
+  primaryLight: '#F9ECEF',
+  primarySoft: '#EAC5CC',
+  secondary: '#C48D24', // Burnished antique gold
+  secondaryLight: '#F3DFB0',
+  accent: '#C48D24',
+  accentLight: '#FBF4E2',
 
-  // Surfaces
-  background: '#F5F5F7', // neutral canvas
+  // Warm Heritage Surfaces (ivory canvas + crisp white cards)
+  background: '#FAF4E8', // Warm ivory cream from the brand poster
   surface: '#FFFFFF',
-  surfaceSubtle: '#F0F0F3',
-  surfaceRaised: '#FFFFFF',
-  dark: '#16161A', // dark hero cards
+  surfaceSubtle: '#F3ECE0', // Soft parchment tint
+  surfaceRaised: '#FFFDF9',
+  dark: '#2A1418', // Warm espresso-maroon ink
 
-  // Text
-  text: '#1C1C1E',
-  textSecondary: '#5F6168',
-  textTertiary: '#9A9CA3',
+  // Text (warm dark harmony — never cold grey-blue)
+  text: '#2A1418',
+  textSecondary: '#665255',
+  textTertiary: '#938083',
   textInverse: '#FFFFFF',
 
-  // Lines
-  border: '#E6E6EA',
-  borderLight: '#EFEFF2',
-  borderGold: '#E7CF8E',
+  // Champagne-gold hairline borders
+  border: '#E6DAC4',
+  borderLight: '#EFE6D5',
+  borderGold: '#DFC17D',
 
-  // Status
-  error: '#E23744',
-  errorLight: '#FDECEE',
-  success: '#1BA672',
-  successLight: '#E3F6EE',
-  warning: '#E5891A',
-  warningLight: '#FDF1E1',
-  info: '#2F6FED',
-  infoLight: '#E7EFFD',
-  purple: '#7B4FD6',
-  purpleLight: '#F0EAFC',
+  // Refined semantic tones (harmonized with warm canvas)
+  error: '#B91C2C',
+  errorLight: '#FCECEE',
+  success: '#177854',
+  successLight: '#E8F5EF',
+  warning: '#B86E0A',
+  warningLight: '#FDF2E0',
+  info: '#2458A6',
+  infoLight: '#EBF1FA',
+  purple: '#673EA8',
+  purpleLight: '#F2ECFA',
 
   white: '#FFFFFF',
   black: '#000000',
-  glass: 'rgba(255, 255, 255, 0.92)',
-  overlay: 'rgba(16, 16, 20, 0.45)',
-  skeleton: '#E9E9EE',
-
-
+  glass: 'rgba(255, 253, 249, 0.94)',
+  overlay: 'rgba(42, 20, 24, 0.48)',
+  skeleton: '#EDE5D6',
 };
 
 export const Gradients = {
-  brand: ['#A3112A', '#7A0016', '#4E0311'] as const,
-  gold: ['#E2B85A', '#C9972B'] as const,
-  dark: ['#26262C', '#121215'] as const,
-  sunrise: ['#FFF4E8', '#FFFFFF'] as const,
+  brand: ['#87071C', '#6A0415', '#4A020F'] as const,
+  gold: ['#DFB24D', '#C48D24'] as const,
+  dark: ['#3A181F', '#1F0C10'] as const,
+  sunrise: ['#FCF6EB', '#FFFFFF'] as const,
 };
 
 export const Radii = {
-  xs: 6,
-  sm: 8,
-  md: 12,
-  lg: 16,
-  xl: 20,
-  xxl: 28,
+  xs: 4,
+  sm: 6,
+  md: 10,
+  lg: 12,
+  xl: 14,
+  xxl: 20,
   pill: 9999,
 };
 
@@ -79,54 +76,66 @@ export const Spacing = {
   xl: 20,
   xxl: 24,
   xxxl: 32,
-  screen: 16, // horizontal screen gutter
+  screen: 16,
+};
+
+export const Fonts = {
+  regular: 'Inter_400Regular',
+  medium: 'Inter_500Medium',
+  semiBold: 'Inter_600SemiBold',
+  bold: 'Inter_700Bold',
+  extraBold: 'Inter_800ExtraBold',
+} as const;
+
+export const TabularNums = {
+  fontVariant: ['tabular-nums'] as ('tabular-nums')[],
 };
 
 export const Typography = {
-  display: { fontSize: 30, fontWeight: '800' as const, letterSpacing: -0.8 },
-  h1: { fontSize: 24, fontWeight: '800' as const, letterSpacing: -0.6 },
-  h2: { fontSize: 19, fontWeight: '700' as const, letterSpacing: -0.4 },
-  h3: { fontSize: 16, fontWeight: '700' as const, letterSpacing: -0.2 },
-  body: { fontSize: 14, fontWeight: '500' as const },
-  bodyBold: { fontSize: 14, fontWeight: '700' as const },
-  caption: { fontSize: 12, fontWeight: '500' as const },
-  overline: { fontSize: 11, fontWeight: '700' as const, letterSpacing: 0.8, textTransform: 'uppercase' as const },
+  display: { fontFamily: Fonts.bold, fontSize: 30, letterSpacing: -0.7, fontVariant: ['tabular-nums'] as ('tabular-nums')[] },
+  h1: { fontFamily: Fonts.bold, fontSize: 22, letterSpacing: -0.45 },
+  h2: { fontFamily: Fonts.bold, fontSize: 18, letterSpacing: -0.3 },
+  h3: { fontFamily: Fonts.semiBold, fontSize: 15, letterSpacing: -0.2 },
+  body: { fontFamily: Fonts.medium, fontSize: 14 },
+  bodyBold: { fontFamily: Fonts.semiBold, fontSize: 14 },
+  caption: { fontFamily: Fonts.medium, fontSize: 12 },
+  overline: { fontFamily: Fonts.bold, fontSize: 10.5, letterSpacing: 0.8, textTransform: 'uppercase' as const },
 };
 
 export const Shadows = {
   small: {
-    shadowColor: '#14141A',
+    shadowColor: '#2A1418',
     shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 6,
-    elevation: 1,
+    shadowOpacity: 0.04,
+    shadowRadius: 4,
+    elevation: 0, // Flat crisp hairline border on Android (prevents smeared grey box artifacts)
   },
   medium: {
-    shadowColor: '#14141A',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.08,
-    shadowRadius: 16,
-    elevation: 4,
+    shadowColor: '#2A1418',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.06,
+    shadowRadius: 10,
+    elevation: 0,
   },
   large: {
-    shadowColor: '#14141A',
-    shadowOffset: { width: 0, height: 12 },
-    shadowOpacity: 0.14,
-    shadowRadius: 28,
-    elevation: 10,
+    shadowColor: '#2A1418',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.1,
+    shadowRadius: 18,
+    elevation: 3,
   },
   brandGlow: {
-    shadowColor: '#8B0A1F',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.3,
-    shadowRadius: 16,
-    elevation: 8,
+    shadowColor: '#560210',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.2,
+    shadowRadius: 10,
+    elevation: 2,
   },
   goldGlow: {
-    shadowColor: '#8B0A1F',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.22,
-    shadowRadius: 12,
-    elevation: 6,
+    shadowColor: '#C48D24',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.18,
+    shadowRadius: 8,
+    elevation: 2,
   },
 };

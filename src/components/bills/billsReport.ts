@@ -79,7 +79,7 @@ export const buildBillsReportHtml = (
   tfoot td { font-weight: 800; border-top: 2px solid #E6E6EA; border-bottom: none; }
 </style></head>
 <body>
-  <h1>SKC Caterers — Bills statement</h1>
+  <h1>Srivatsasa & Koundinya Caterers — Bills Statement</h1>
   <div class="sub">${esc(periodLabel)} · ${rows.length} ${rows.length === 1 ? 'bill' : 'bills'} · generated ${esc(dateText(new Date()))}</div>
   <div class="cards">
     <div class="card"><div class="label">Invoiced</div><div class="value">${money(totals.total)}</div></div>

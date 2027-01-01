@@ -137,7 +137,7 @@ export const sourceLabel = (source?: string | null) => {
 };
 
 export const enquiryWhatsAppGreeting = (name?: string, subject?: string) =>
-  `Hi ${(name || '').split(' ')[0] || 'there'}, thank you for contacting SKC Caterers${
+  `Hi ${(name || '').split(' ')[0] || 'there'}, thank you for contacting Srivatsasa & Koundinya Caterers${
     subject ? ` about "${subject}"` : ''
   }. We'd be happy to help — could you share the event date, venue and expected number of guests?`;
 

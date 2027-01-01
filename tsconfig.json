@@ -6,9 +6,7 @@
     "module": "esnext",
     "moduleResolution": "bundler",
     "esModuleInterop": true,
-    "skipLibCheck": true,
-    "ignoreDeprecations": "5.0",
-    "baseUrl": "."
+    "skipLibCheck": true
   },
   "include": [
     "src",

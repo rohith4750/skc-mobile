@@ -10,8 +10,10 @@ import {
   Platform,
   Modal,
   Pressable,
+  LayoutAnimation,
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -29,7 +31,7 @@ import {
   UtensilsCrossed,
   ClipboardList,
 } from 'lucide-react-native';
-import { Colors, Radii, Shadows, Spacing } from '../theme/colors';
+import { Colors, Fonts, Radii, Shadows, Spacing, TabularNums } from '../theme/colors';
 import { useGetOrdersQuery, useDeleteOrderMutation } from '../services/orderApi';
 import { useGetCustomersQuery } from '../services/customerApi';
 import { useToast } from '../components/Toast';
@@ -37,9 +39,11 @@ import { useAuth } from '../services/AuthContext';
 import { hasPermission, Permissions } from '../utils/rbac';
 import { Order } from '../types';
 import {
+  AppSheet,
   Avatar,
   Button,
   Chip,
+  DensityToggle,
   EmptyState,
   IconButton,
   PressableScale,
@@ -49,6 +53,7 @@ import {
   StatusBadge,
   formatINR,
   formatINRCompact,
+  getStatusMeta,
 } from '../components/ui';
 
 
@@ -84,8 +89,11 @@ const OrdersScreen = ({ navigation, route }: any) => {
   const [selectedDate, setSelectedDate] = useState<string>('');
   const [showDatePicker, setShowDatePicker] = useState<boolean>(false);
   const [collapsedMonths, setCollapsedMonths] = useState<Record<string, boolean>>({});
+  const [viewMode, setViewMode] = useState<'cards' | 'compact'>('cards');
+  const [hasDraft, setHasDraft] = useState(false);
 
   const toggleMonthCollapse = useCallback((monthTitle: string) => {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     setCollapsedMonths(prev => ({
       ...prev,
       [monthTitle]: !prev[monthTitle]
@@ -97,6 +105,9 @@ const OrdersScreen = ({ navigation, route }: any) => {
       // Immediately reset month collapse toggles and filter drawer when entering/changing screen
       setCollapsedMonths({});
       setIsFiltersVisible(false);
+      AsyncStorage.getItem('skc_new_order_draft_v1')
+        .then((raw) => setHasDraft(!!raw))
+        .catch(() => setHasDraft(false));
     }, [])
   );
 
@@ -344,80 +355,106 @@ const OrdersScreen = ({ navigation, route }: any) => {
     const paidPct = total > 0 ? Math.min(1, advance / total) : 0;
     const itemNames = item.items.map((i: any) => i.menuItem?.name || i.name || 'Item').join(', ');
 
+    if (viewMode === 'compact') {
+      return (
+        <Pressable
+          style={({ pressed }) => [styles.compactRow, pressed && { backgroundColor: Colors.surfaceSubtle }]}
+          onPress={() => navigation.navigate('OrderDetail', { order: item })}
+          accessibilityRole="button"
+        >
+          <View style={{ flex: 1 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <Text style={styles.compactId}>#{item.id.slice(-6).toUpperCase()}</Text>
+              <Text style={styles.compactName} numberOfLines={1}>{item.customer?.name || 'Walk-in customer'}</Text>
+            </View>
+            <Text style={styles.compactSub} numberOfLines={1}>
+              {formattedEventDate}{eventTitle ? ` · ${eventTitle}` : ''}{venue ? ` · ${venue}` : ''}
+            </Text>
+          </View>
+          <View style={{ alignItems: 'flex-end', gap: 3 }}>
+            {canSeeMoney && <Text style={styles.compactAmount}>{formatINR(total)}</Text>}
+            <StatusBadge status={item.status} size="sm" />
+          </View>
+        </Pressable>
+      );
+    }
+
+    const statusMeta = getStatusMeta(item.status);
+
     return (
       <PressableScale
         style={styles.orderCard}
         onPress={() => navigation.navigate('OrderDetail', { order: item })}
-        scaleTo={0.985}
+        scaleTo={0.99}
       >
-        <View style={styles.cardTop}>
-          <Avatar name={item.customer?.name} size={44} />
-          <View style={{ flex: 1 }}>
-            <Text style={styles.customerName} numberOfLines={1}>{item.customer?.name || 'Walk-in customer'}</Text>
-            <Text style={styles.orderMeta} numberOfLines={1}>
-              #{item.id.slice(-6).toUpperCase()}{eventTitle ? ` · ${eventTitle}` : ''}
-            </Text>
-          </View>
-          <StatusBadge status={item.status} />
-        </View>
-
-        <View style={styles.detailBlock}>
-          <View style={styles.detailRow}>
-            <Calendar size={14} color={Colors.textTertiary} />
-            <Text style={styles.detailText}>{formattedEventDate}</Text>
-          </View>
-          {!!venue && (
-            <View style={styles.detailRow}>
-              <MapPin size={14} color={Colors.textTertiary} />
-              <Text style={styles.detailText} numberOfLines={1}>{venue}</Text>
-            </View>
-          )}
-          <View style={styles.detailRow}>
-            <UtensilsCrossed size={14} color={Colors.textTertiary} />
-            <Text style={styles.detailText} numberOfLines={1}>
-              <Text style={{ fontWeight: '700', color: Colors.text }}>
-                {item.items.length} {item.items.length === 1 ? 'item' : 'items'}
+        <View style={[styles.statusStripe, { backgroundColor: statusMeta.color }]} />
+        <View style={styles.orderInner}>
+          <View style={styles.cardTop}>
+            <Avatar name={item.customer?.name} size={36} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={styles.customerName} numberOfLines={1}>{item.customer?.name || 'Walk-in customer'}</Text>
+              <Text style={styles.orderMeta} numberOfLines={1}>
+                #{item.id.slice(-6).toUpperCase()}{eventTitle ? ` · ${eventTitle}` : ''} · {formattedEventDate}
               </Text>
-              {itemNames ? ` · ${itemNames}` : ''}
-            </Text>
-          </View>
-        </View>
-
-        {(canSeeMoney || canManage) && (
-        <View style={styles.cardFooter}>
-          {canSeeMoney ? (
-          <View style={{ flex: 1 }}>
-            <Text style={styles.priceValue}>{formatINR(total)}</Text>
-            <View style={styles.payTrack}>
-              <View style={[styles.payFill, { width: `${paidPct * 100}%`, backgroundColor: due > 0 ? Colors.warning : Colors.success }]} />
             </View>
-            <Text style={styles.payCaption}>
-              {total === 0 ? 'Not billed yet' : due > 0 ? `${formatINRCompact(advance)} paid · ${formatINRCompact(due)} due` : 'Fully paid'}
-            </Text>
+            <StatusBadge status={item.status} size="sm" />
           </View>
-          ) : <View style={{ flex: 1 }} />}
-          {canManage && (
-          <View style={styles.cardActions}>
-            <PressableScale
-              style={styles.cardActionBtn}
-              onPress={() => navigation.navigate('NewOrder', { orderToEdit: item })}
-              accessibilityLabel="Edit order"
-              hitSlop={4}
-            >
-              <Pencil size={16} color={Colors.text} strokeWidth={2.1} />
-            </PressableScale>
-            <PressableScale
-              style={[styles.cardActionBtn, { backgroundColor: Colors.errorLight, borderColor: Colors.errorLight }]}
-              onPress={() => handleDeleteOrder(item)}
-              accessibilityLabel="Delete order"
-              hitSlop={4}
-            >
-              <Trash2 size={16} color={Colors.error} strokeWidth={2.1} />
-            </PressableScale>
+
+          {(!!venue || item.items.length > 0) && (
+            <View style={styles.metaStrip}>
+              {!!venue && (
+                <View style={styles.metaChip}>
+                  <MapPin size={12} color={Colors.textTertiary} strokeWidth={1.85} />
+                  <Text style={styles.detailText} numberOfLines={1}>{venue}</Text>
+                </View>
+              )}
+              <View style={styles.metaChip}>
+                <UtensilsCrossed size={12} color={Colors.textTertiary} strokeWidth={1.85} />
+                <Text style={styles.detailText} numberOfLines={1}>
+                  {item.items.length} {item.items.length === 1 ? 'dish' : 'dishes'}
+                </Text>
+              </View>
+            </View>
+          )}
+
+          {(canSeeMoney || canManage) && (
+          <View style={styles.cardFooter}>
+            {canSeeMoney ? (
+            <View style={{ flex: 1 }}>
+              <View style={styles.priceLine}>
+                <Text style={styles.priceValue}>{formatINR(total)}</Text>
+                <Text style={[styles.payCaption, due > 0 && { color: Colors.warning }]}>
+                  {total === 0 ? 'Unbilled' : due > 0 ? `${formatINRCompact(due)} due` : 'Paid'}
+                </Text>
+              </View>
+              <View style={styles.payTrack}>
+                <View style={[styles.payFill, { width: `${paidPct * 100}%`, backgroundColor: due > 0 ? Colors.warning : Colors.success }]} />
+              </View>
+            </View>
+            ) : <View style={{ flex: 1 }} />}
+            {canManage && (
+            <View style={styles.cardActions}>
+              <PressableScale
+                style={styles.cardActionBtn}
+                onPress={() => navigation.navigate('NewOrder', { orderToEdit: item })}
+                accessibilityLabel="Edit order"
+                hitSlop={4}
+              >
+                <Pencil size={14} color={Colors.textSecondary} strokeWidth={1.9} />
+              </PressableScale>
+              <PressableScale
+                style={[styles.cardActionBtn, { borderColor: '#F0CFD3', backgroundColor: Colors.errorLight }]}
+                onPress={() => handleDeleteOrder(item)}
+                accessibilityLabel="Delete order"
+                hitSlop={4}
+              >
+                <Trash2 size={14} color={Colors.error} strokeWidth={1.9} />
+              </PressableScale>
+            </View>
+            )}
           </View>
           )}
         </View>
-        )}
       </PressableScale>
     );
   };
@@ -446,6 +483,7 @@ const OrdersScreen = ({ navigation, route }: any) => {
             onChangeText={handleSearch}
             placeholder="Search name, phone, venue or ID"
           />
+          <DensityToggle value={viewMode} onChange={setViewMode} />
           <IconButton
             icon={SlidersHorizontal}
             onPress={() => setIsFiltersVisible(true)}
@@ -454,6 +492,17 @@ const OrdersScreen = ({ navigation, route }: any) => {
             accessibilityLabel="Open filters"
           />
         </View>
+
+        {hasDraft && canCreate && (
+          <Pressable
+            onPress={() => navigation.navigate('NewOrder')}
+            style={({ pressed }) => [styles.draftBanner, pressed && { opacity: 0.85 }]}
+          >
+            <View style={styles.draftDot} />
+            <Text style={styles.draftText} numberOfLines={1}>Saved order draft available — tap to resume</Text>
+            <ChevronRight size={15} color={Colors.primary} />
+          </Pressable>
+        )}
 
         <ScrollView
           horizontal
@@ -625,29 +674,30 @@ const OrdersScreen = ({ navigation, route }: any) => {
 
 /* ---------------- Bottom sheet for advanced filters ---------------- */
 
-const FilterSheet = ({ visible, onClose, onReset, canReset, resultCount, children }: any) => {
-  const insets = useSafeAreaInsets();
-  return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
-      <Pressable style={styles.backdrop} onPress={onClose} />
-      <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 16) }]}>
-        <View style={styles.sheetHandle} />
-        <View style={styles.sheetHeader}>
-          <Text style={styles.sheetTitle}>Filters</Text>
-          {canReset && (
-            <Pressable onPress={onReset} hitSlop={10}>
-              <Text style={styles.sheetReset}>Clear all</Text>
-            </Pressable>
-          )}
-        </View>
-        <ScrollView style={{ maxHeight: 460 }} contentContainerStyle={{ paddingBottom: 12 }} showsVerticalScrollIndicator={false}>
-          {children}
-        </ScrollView>
-        <Button title={`Show ${resultCount} ${resultCount === 1 ? 'order' : 'orders'}`} onPress={onClose} style={{ marginTop: 12 }} />
-      </View>
-    </Modal>
-  );
-};
+const FilterSheet = ({ visible, onClose, onReset, canReset, resultCount, children }: any) => (
+  <AppSheet
+    visible={visible}
+    onClose={onClose}
+    title="Filters"
+    avoidKeyboard={false}
+    headerAction={
+      canReset ? (
+        <Pressable onPress={onReset} hitSlop={10}>
+          <Text style={styles.sheetReset}>Clear all</Text>
+        </Pressable>
+      ) : undefined
+    }
+    footer={
+      <Button
+        title={`Show ${resultCount} ${resultCount === 1 ? 'order' : 'orders'}`}
+        onPress={onClose}
+        style={{ marginTop: 4 }}
+      />
+    }
+  >
+    {children}
+  </AppSheet>
+);
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
@@ -656,69 +706,79 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    height: 40,
-    paddingHorizontal: 14,
-    borderRadius: Radii.pill,
+    height: 36,
+    paddingHorizontal: 12,
+    borderRadius: Radii.md,
     backgroundColor: Colors.primary,
-    ...Shadows.brandGlow,
   },
-  newBtnText: { color: Colors.white, fontWeight: '800', fontSize: 14 },
-  searchRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12 },
-  chipRow: { gap: 8, paddingHorizontal: Spacing.screen, paddingTop: 12 },
+  newBtnText: { fontFamily: Fonts.semiBold, color: Colors.white, fontSize: 13 },
+  searchRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10 },
+  chipRow: { gap: 6, paddingHorizontal: Spacing.screen, paddingTop: 10 },
 
-  listContainer: { padding: Spacing.screen, paddingBottom: 32, flexGrow: 1 },
+  listContainer: { paddingHorizontal: Spacing.screen, paddingTop: 10, paddingBottom: 32, flexGrow: 1 },
 
-  monthHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingTop: 8, paddingBottom: 12 },
+  monthHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingTop: 8, paddingBottom: 8 },
   monthHeaderLeft: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
-  monthTitle: { fontSize: 16, fontWeight: '800', color: Colors.text, letterSpacing: -0.3 },
-  nowPill: { backgroundColor: Colors.primaryLight, borderRadius: Radii.pill, paddingHorizontal: 7, paddingVertical: 2 },
-  nowPillText: { fontSize: 9.5, fontWeight: '800', color: Colors.primary, letterSpacing: 0.6 },
-  monthMeta: { fontSize: 12.5, fontWeight: '700', color: Colors.textSecondary },
+  monthTitle: { fontFamily: Fonts.bold, fontSize: 13, color: Colors.text, letterSpacing: 0.2, textTransform: 'uppercase' },
+  nowPill: { backgroundColor: Colors.primaryLight, borderRadius: Radii.xs, paddingHorizontal: 5, paddingVertical: 1.5 },
+  nowPillText: { fontFamily: Fonts.bold, fontSize: 9, color: Colors.primary, letterSpacing: 0.5 },
+  monthMeta: { fontFamily: Fonts.medium, fontSize: 11.5, color: Colors.textSecondary, ...TabularNums },
 
   orderCard: {
+    flexDirection: 'row',
     backgroundColor: Colors.surface,
-    borderRadius: Radii.xl,
-    padding: 16,
-    marginBottom: 14,
-    ...Shadows.small,
+    borderRadius: Radii.lg,
+    marginBottom: 8,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    overflow: 'hidden',
   },
-  cardTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  customerName: { fontSize: 16, fontWeight: '700', color: Colors.text, letterSpacing: -0.2 },
-  orderMeta: { fontSize: 12.5, color: Colors.textSecondary, marginTop: 2 },
+  statusStripe: {
+    width: 3,
+  },
+  orderInner: {
+    flex: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+  },
+  cardTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  customerName: { fontFamily: Fonts.semiBold, fontSize: 14.5, color: Colors.text, letterSpacing: -0.2 },
+  orderMeta: { fontFamily: Fonts.regular, fontSize: 11.5, color: Colors.textSecondary, marginTop: 1.5, ...TabularNums },
 
-  detailBlock: {
-    marginTop: 14,
-    paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: Colors.borderLight,
-    gap: 8,
+  metaStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 10,
+    marginTop: 8,
   },
-  detailRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  detailText: { flex: 1, fontSize: 13, color: Colors.textSecondary },
+  metaChip: { flexDirection: 'row', alignItems: 'center', gap: 4, maxWidth: '72%' },
+  detailText: { fontFamily: Fonts.regular, fontSize: 12, color: Colors.textSecondary, flexShrink: 1 },
 
   cardFooter: {
     flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: 12,
-    marginTop: 14,
-    paddingTop: 12,
-    borderTopWidth: 1,
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 9,
+    paddingTop: 9,
+    borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: Colors.borderLight,
   },
-  priceValue: { fontSize: 19, fontWeight: '800', color: Colors.text, letterSpacing: -0.4 },
-  payTrack: { height: 4, borderRadius: 2, backgroundColor: Colors.surfaceSubtle, marginTop: 8, overflow: 'hidden', maxWidth: 180 },
+  priceLine: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, maxWidth: 210 },
+  priceValue: { fontFamily: Fonts.bold, fontSize: 15.5, color: Colors.text, letterSpacing: -0.3, ...TabularNums },
+  payTrack: { height: 3, borderRadius: 2, backgroundColor: Colors.surfaceSubtle, marginTop: 5, overflow: 'hidden', maxWidth: 210 },
   payFill: { height: '100%', borderRadius: 2 },
-  payCaption: { fontSize: 11.5, fontWeight: '600', color: Colors.textSecondary, marginTop: 5 },
-  cardActions: { flexDirection: 'row', gap: 8 },
+  payCaption: { fontFamily: Fonts.semiBold, fontSize: 11, color: Colors.success, ...TabularNums },
+  cardActions: { flexDirection: 'row', gap: 6 },
   cardActionBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
+    width: 32,
+    height: 32,
+    borderRadius: Radii.sm,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: Colors.surfaceSubtle,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: Colors.borderLight,
   },
 
   backdrop: { flex: 1, backgroundColor: Colors.overlay },
@@ -746,6 +806,34 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.surfaceSubtle,
   },
   yearNavText: { fontSize: 15, fontWeight: '800', color: Colors.text, minWidth: 44, textAlign: 'center' },
+  draftBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 10,
+    backgroundColor: Colors.primaryLight,
+    borderRadius: Radii.md,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderWidth: 1,
+    borderColor: Colors.primarySoft,
+  },
+  draftDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: Colors.primary },
+  draftText: { flex: 1, fontSize: 12.5, fontWeight: '600', color: Colors.primary },
+  compactRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: Colors.surface,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: Colors.border,
+  },
+  compactId: { fontFamily: Fonts.bold, fontSize: 11.5, color: Colors.primary, ...TabularNums },
+  compactName: { fontFamily: Fonts.semiBold, fontSize: 14, color: Colors.text, flexShrink: 1 },
+  compactSub: { fontFamily: Fonts.regular, fontSize: 11.5, color: Colors.textSecondary, marginTop: 2, ...TabularNums },
+  compactAmount: { fontFamily: Fonts.bold, fontSize: 13.5, color: Colors.text, ...TabularNums },
 });
 
 export default OrdersScreen;

@@ -35,6 +35,10 @@ import UsersScreen from '../screens/UsersScreen';
 import UserFormScreen from '../screens/UserFormScreen';
 import AlertsScreen from '../screens/AlertsScreen';
 import HallExpensesScreen from '../screens/HallExpensesScreen';
+import PackagesScreen from '../screens/PackagesScreen';
+import VesselsScreen from '../screens/VesselsScreen';
+import FeedbackScreen from '../screens/FeedbackScreen';
+import IngredientCalcScreen from '../screens/IngredientCalcScreen';
 
 import { useAuth } from '../services/AuthContext';
 import { Colors } from '../theme/colors';
@@ -98,6 +102,10 @@ const MoreStack = () => {
       <Stack.Screen name="Materials" component={MaterialsScreen} />
       <Stack.Screen name="Expenses" component={ExpensesScreen} />
       <Stack.Screen name="Supervisors" component={SupervisorsScreen} />
+      <Stack.Screen name="Packages" component={PackagesScreen} />
+      <Stack.Screen name="Vessels" component={VesselsScreen} />
+      <Stack.Screen name="Feedback" component={FeedbackScreen} />
+      <Stack.Screen name="IngredientCalc" component={IngredientCalcScreen} />
 
       {/* Feature areas: only registered for roles that may use them */}
       {can(Permissions.VIEW_EVENT_CALENDAR) && <Stack.Screen name="EventCalendar" component={EventCalendarScreen} />}
@@ -155,7 +163,7 @@ const MainTabs = () => {
   // Supervisor: only order details and customer details. No Home dashboard (it is built around money).
   if ((user?.role || '').toLowerCase() === 'supervisor') {
     return (
-      <Tab.Navigator tabBar={(props) => <TabBar {...props} />} screenOptions={{ headerShown: false }} initialRouteName="Orders">
+      <Tab.Navigator tabBar={(props) => <TabBar {...props} />} screenOptions={{ headerShown: false, animation: 'fade' }} initialRouteName="Orders">
         <Tab.Screen name="Orders" component={OrdersStack} listeners={resetToFirst('Orders', 'OrdersHome')} />
         <Tab.Screen name="CustomersTab" component={CustomersTabStack} listeners={resetToFirst('CustomersTab', 'CustomersHome')} />
         <Tab.Screen name="MoreStack" component={MoreStack} options={{ tabBarLabel: 'More' }} listeners={resetToFirst('MoreStack', 'MoreGrid')} />
@@ -164,7 +172,7 @@ const MainTabs = () => {
   }
 
   return (
-    <Tab.Navigator tabBar={(props) => <TabBar {...props} />} screenOptions={{ headerShown: false }}>
+    <Tab.Navigator tabBar={(props) => <TabBar {...props} />} screenOptions={{ headerShown: false, animation: 'fade' }}>
       <Tab.Screen name="Home" component={HomeScreen} />
       {canViewOrders && <Tab.Screen name="Orders" component={OrdersStack} listeners={resetToFirst('Orders', 'OrdersHome')} />}
       {canViewBills && <Tab.Screen name="Bills" component={BillsStack} listeners={resetToFirst('Bills', 'BillsHome')} />}
@@ -185,7 +193,7 @@ const AppNavigator = () => {
   if (isLoading) {
     return (
       <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: Colors.white, gap: 24 }}>
-        <Image source={require('../assets/icon.png')} style={{ width: 96, height: 96, borderRadius: 24 }} />
+        <Image source={require('../assets/skc-logo.png')} style={{ width: 112, height: 112, resizeMode: 'contain' }} />
         <ActivityIndicator size="small" color={Colors.primary} />
       </View>
     );

@@ -1,4 +1,5 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   View,
   Text,
@@ -27,7 +28,7 @@ import {
   UtensilsCrossed,
 } from 'lucide-react-native';
 import { Colors, Radii, Shadows, Spacing } from '../theme/colors';
-import { Button, Card, Chip, EmptyState, IconButton, ScreenHeader, SkeletonCard } from '../components/ui';
+import { AppSheet, Button, Card, Chip, EmptyState, IconButton, ScreenHeader, SkeletonCard } from '../components/ui';
 import { useToast } from '../components/Toast';
 import PrepItemRow from '../components/events/PrepItemRow';
 import { sharePrepSheetPdf } from '../components/events/prepSheetHtml';
@@ -54,8 +55,27 @@ const KitchenPrepScreen = ({ navigation }: any) => {
   const [includeQuotations, setIncludeQuotations] = useState(true);
   const [mode, setMode] = useState<ViewMode>('meal');
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [doneMap, setDoneMap] = useState<Record<string, boolean>>({});
   const [showPicker, setShowPicker] = useState(false);
   const [sharing, setSharing] = useState(false);
+
+  const prepStorageKey = `skc_prep_done_${dateKey}`;
+  useEffect(() => {
+    AsyncStorage.getItem(prepStorageKey)
+      .then((raw) => setDoneMap(raw ? JSON.parse(raw) : {}))
+      .catch(() => setDoneMap({}));
+  }, [prepStorageKey]);
+
+  const toggleDone = useCallback(
+    (key: string) => {
+      setDoneMap((prev) => {
+        const next = { ...prev, [key]: !prev[key] };
+        AsyncStorage.setItem(prepStorageKey, JSON.stringify(next)).catch(() => {});
+        return next;
+      });
+    },
+    [prepStorageKey]
+  );
 
   const { sheet, data, isLoading, isFetching, error, refetch: refetchOrders } = useKitchenPrep(dateKey, includeQuotations);
   const refetch = useCallback(() => {
@@ -101,6 +121,21 @@ const KitchenPrepScreen = ({ navigation }: any) => {
       setSharing(false);
     }
   };
+
+  const totalMealDishes = useMemo(
+    () => sheet.meals.reduce((sum, m) => sum + m.items.length, 0),
+    [sheet.meals]
+  );
+  const readyCount = useMemo(() => {
+    if (mode === 'meal') {
+      let count = 0;
+      sheet.meals.forEach((m) => m.items.forEach((it) => { if (doneMap[`${m.type}:${it.menuItemId}`]) count += 1; }));
+      return count;
+    }
+    return sheet.items.filter((it) => doneMap[`all:${it.menuItemId}`]).length;
+  }, [mode, sheet.meals, sheet.items, doneMap]);
+  const totalCheckCount = mode === 'meal' ? totalMealDishes : sheet.items.length;
+  const readyPct = totalCheckCount > 0 ? Math.min(1, readyCount / totalCheckCount) : 0;
 
   const stats = useMemo(
     () => [
@@ -163,6 +198,20 @@ const KitchenPrepScreen = ({ navigation }: any) => {
           />
         ) : (
           <>
+            <Card style={{ marginBottom: 12, paddingVertical: 12, paddingHorizontal: 14 }}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 7 }}>
+                <Text style={{ fontSize: 11.5, fontWeight: '700', color: Colors.textSecondary, letterSpacing: 0.4, textTransform: 'uppercase' }}>
+                  Prep progress
+                </Text>
+                <Text style={{ fontSize: 12.5, fontWeight: '700', color: readyPct === 1 ? Colors.success : Colors.text, fontVariant: ['tabular-nums'] }}>
+                  {readyCount} / {totalCheckCount} ready
+                </Text>
+              </View>
+              <View style={{ height: 6, borderRadius: 3, backgroundColor: Colors.surfaceSubtle, overflow: 'hidden' }}>
+                <View style={{ height: '100%', borderRadius: 3, width: `${readyPct * 100}%`, backgroundColor: readyPct === 1 ? Colors.success : Colors.primary }} />
+              </View>
+            </Card>
+
             <View style={styles.segment}>
               {([
                 { value: 'meal', label: 'By meal', icon: LayoutList },
@@ -251,6 +300,8 @@ const KitchenPrepScreen = ({ navigation }: any) => {
                         expanded={!!expanded[key]}
                         onToggle={() => toggle(key)}
                         onOpenOrder={openLine}
+                        checked={!!doneMap[key]}
+                        onToggleCheck={() => toggleDone(key)}
                         isLast={idx === meal.items.length - 1}
                       />
                     );
@@ -268,6 +319,8 @@ const KitchenPrepScreen = ({ navigation }: any) => {
                       expanded={!!expanded[key]}
                       onToggle={() => toggle(key)}
                       onOpenOrder={openLine}
+                      checked={!!doneMap[key]}
+                      onToggleCheck={() => toggleDone(key)}
                       showMeal
                       isLast={idx === sheet.items.length - 1}
                     />
@@ -345,20 +398,22 @@ const KitchenPrepScreen = ({ navigation }: any) => {
       )}
 
       {Platform.OS === 'ios' && (
-        <Modal visible={showPicker} transparent animationType="slide" onRequestClose={() => setShowPicker(false)}>
-          <Pressable style={styles.backdrop} onPress={() => setShowPicker(false)} />
-          <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 16) }]}>
-            <View style={styles.sheetHandle} />
-            <DateTimePicker
-              value={keyToDate(dateKey)}
-              mode="date"
-              display="inline"
-              accentColor={Colors.primary}
-              onChange={onPickerChange}
-            />
-            <Button title="Done" onPress={() => setShowPicker(false)} style={{ marginTop: 8 }} />
-          </View>
-        </Modal>
+        <AppSheet
+          visible={showPicker}
+          onClose={() => setShowPicker(false)}
+          title="Select date"
+          avoidKeyboard={false}
+          scrollable={false}
+          footer={<Button title="Done" onPress={() => setShowPicker(false)} />}
+        >
+          <DateTimePicker
+            value={keyToDate(dateKey)}
+            mode="date"
+            display="inline"
+            accentColor={Colors.primary}
+            onChange={onPickerChange}
+          />
+        </AppSheet>
       )}
     </View>
   );

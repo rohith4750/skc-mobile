@@ -46,7 +46,7 @@ export const generateInvoiceHTML = (bill: any) => {
       <body>
         <div class="header">
           <div class="logo-area">
-            <div class="logo-text">SKC CATERERS</div>
+            <div class="logo-text">SRIVATSASA & KOUNDINYA CATERERS</div>
           </div>
           <div class="bill-details">
             <h1>INVOICE</h1>
@@ -94,7 +94,7 @@ export const generateInvoiceHTML = (bill: any) => {
         </div>
 
         <div class="footer">
-          <p>Thank you for choosing SKC Caterers!</p>
+          <p>Thank you for choosing Srivatsasa & Koundinya Caterers!</p>
           <p>For any queries, please contact us at +91 99999 99999</p>
         </div>
       </body>
@@ -158,7 +158,7 @@ export const generateMenuHTML = (menuItems: any[]) => {
       </head>
       <body>
         <div class="header">
-          <div class="logo-title">SKC CATERERS</div>
+          <div class="logo-title">SRIVATSASA & KOUNDINYA CATERERS</div>
           <div class="subtitle">Premium Catering Services</div>
         </div>
         ${sectionsHtml}

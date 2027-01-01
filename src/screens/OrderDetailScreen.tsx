@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   ChefHat,
   Clock,
+  Copy,
   FileText,
   History,
   Mail,
@@ -40,11 +41,13 @@ import {
   Avatar,
   Button,
   Card,
+  ConfirmSheet,
   EmptyState,
   IconButton,
   ScreenHeader,
   SkeletonCard,
   StatusBadge,
+  StatusStepper,
   formatINR,
   formatINRCompact,
   formatShortDate,
@@ -147,6 +150,7 @@ const OrderDetailScreen = ({ route, navigation }: any) => {
 
   const [statusSheetOpen, setStatusSheetOpen] = useState(false);
   const [shareSheetOpen, setShareSheetOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -307,23 +311,32 @@ const OrderDetailScreen = ({ route, navigation }: any) => {
   const stallItemCount = useMemo(() => getStallItemNames(order).length, [order]);
 
   const handleDeletePress = useCallback(() => {
-    Alert.alert('Delete order', `Delete Order #${shortId(order.id)}? Its bill and payment record will be removed too. This can't be undone.`, [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            await deleteOrder(order.id).unwrap();
-            showToast('Order deleted successfully', 'success');
-            goBack();
-          } catch (err) {
-            showToast('Failed to delete order', 'error');
-          }
-        },
-      },
-    ]);
+    setDeleteOpen(true);
+  }, []);
+
+  const confirmDelete = useCallback(async () => {
+    try {
+      await deleteOrder(order.id).unwrap();
+      setDeleteOpen(false);
+      showToast('Order deleted successfully', 'success');
+      goBack();
+    } catch (err) {
+      setDeleteOpen(false);
+      showToast('Failed to delete order', 'error');
+    }
   }, [order, deleteOrder, goBack, showToast]);
+
+  const handleDuplicate = useCallback(() => {
+    const cloned = {
+      ...order,
+      id: undefined,
+      status: 'pending',
+      advancePaid: 0,
+      remainingAmount: order.totalAmount,
+      eventName: order.eventName ? `${order.eventName} (Copy)` : undefined,
+    };
+    navigation.navigate('NewOrder', { duplicateFrom: cloned });
+  }, [order, navigation]);
 
   const handleStatusChange = useCallback(
     async (newStatus: string) => {
@@ -417,6 +430,9 @@ const OrderDetailScreen = ({ route, navigation }: any) => {
               <IconButton icon={Share2} onPress={() => setShareSheetOpen(true)} accessibilityLabel="Share PDF" />
             ))}
             {canEditOrder && (
+              <IconButton icon={Copy} onPress={handleDuplicate} accessibilityLabel="Duplicate order" />
+            )}
+            {canEditOrder && (
               <IconButton icon={Trash2} color={Colors.error} onPress={handleDeletePress} accessibilityLabel="Delete order" />
             )}
           </View>
@@ -438,6 +454,10 @@ const OrderDetailScreen = ({ route, navigation }: any) => {
           </View>
           <Text style={styles.eventTitle}>{order.eventName || customerName}</Text>
           {!!order.eventType && <Text style={styles.eventSub}>{titleCase(String(order.eventType))}</Text>}
+
+          <View style={{ marginTop: 14, marginBottom: 4 }}>
+            <StatusStepper status={order.status} />
+          </View>
 
           <View style={styles.factList}>
             <Fact icon={CalendarDays} text={eventDate || 'Event date not set'} muted={!eventDate} extra={order.timeSlot} />
@@ -749,6 +769,17 @@ const OrderDetailScreen = ({ route, navigation }: any) => {
           onSaved={() => refetchExpenses()}
         />
       )}
+
+      <ConfirmSheet
+        visible={deleteOpen}
+        onClose={() => setDeleteOpen(false)}
+        onConfirm={confirmDelete}
+        loading={isDeleting}
+        title="Delete order"
+        message={`Delete Order #${shortId(order.id)}? Its bill and payment record will also be permanently removed.`}
+        confirmLabel="Delete order"
+        destructive
+      />
 
       {/* ---------- Status sheet ---------- */}
       <BottomSheet

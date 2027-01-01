@@ -1,7 +1,7 @@
-import React from 'react';
-import { View, Text, StyleSheet, ScrollView, Pressable, Alert, Linking, Image } from 'react-native';
+import React, { useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, Pressable, Alert, Linking, Image, ActivityIndicator } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { LinearGradient } from 'expo-linear-gradient';
+import { useDispatch } from 'react-redux';
 import {
   Users,
   UtensilsCrossed,
@@ -26,61 +26,91 @@ import {
   UserCog,
   Bell,
   Milk,
+  Layers,
+  Calculator,
+  MessageSquareText,
+  Box,
 } from 'lucide-react-native';
-import { Colors, Gradients, Radii, Shadows, Spacing } from '../theme/colors';
+import { Colors, Fonts, Radii, Shadows, Spacing } from '../theme/colors';
 import { useAuth } from '../services/AuthContext';
 import { useToast } from '../components/Toast';
 import { hasPermission, Permissions } from '../utils/rbac';
-import { PressableScale } from '../components/ui';
+import { ConfirmSheet, FadeInSection } from '../components/ui';
+import { apiSlice } from '../services/apiSlice';
 
-const LOGO = require('../assets/icon.png');
+const LOGO = require('../assets/skc-logo.png');
 
 const MoreScreen = ({ navigation }: any) => {
   const insets = useSafeAreaInsets();
+  const dispatch = useDispatch();
   const { signOut, user } = useAuth();
   const { showToast } = useToast();
+  const [syncing, setSyncing] = useState(false);
+  const [signOutOpen, setSignOutOpen] = useState(false);
+
+  const handleSync = () => {
+    if (syncing) return;
+    setSyncing(true);
+    dispatch(
+      apiSlice.util.invalidateTags([
+        'Order', 'Customer', 'Product', 'Stock', 'Material', 'Supervisor', 'Expense', 'Workforce',
+        'Analytics', 'Event', 'KitchenPrep', 'Enquiry', 'Quotation', 'WorkforcePayment', 'User', 'Alert',
+      ])
+    );
+    setTimeout(() => {
+      setSyncing(false);
+      showToast('Data synced & cache refreshed!', 'success');
+    }, 450);
+  };
 
   const go = (screen: string) => () => navigation.navigate(screen);
-  const TEAL = { color: '#0E8A9A', bg: '#E6F6F8' };
 
-  // Grouped so 17 tools stay scannable; each section hides when the role can use none of it
   const moduleSections = [
     {
-      title: 'Orders & events',
+      title: 'Orders & Operations',
       modules: [
-        { id: 'NewOrder', label: 'New order', subtitle: 'Book a catering event', icon: Plus, color: Colors.primary, bg: Colors.primaryLight, onPress: go('NewOrder'), permission: Permissions.CREATE_ORDER },
-        { id: 'EventCalendar', label: 'Event calendar', subtitle: 'Month view & agenda', icon: CalendarDays, color: Colors.info, bg: Colors.infoLight, onPress: go('EventCalendar'), permission: Permissions.VIEW_EVENT_CALENDAR },
-        { id: 'KitchenPrep', label: 'Kitchen prep', subtitle: 'What to cook each day', icon: ChefHat, color: Colors.warning, bg: Colors.warningLight, onPress: go('KitchenPrep'), permission: Permissions.VIEW_KITCHEN_PREP },
-        { id: 'Quotations', label: 'Quotations', subtitle: 'Confirm into orders', icon: FileText, color: Colors.purple, bg: Colors.purpleLight, onPress: go('Quotations'), permission: Permissions.MANAGE_QUOTATIONS },
-        { id: 'Enquiries', label: 'Enquiries', subtitle: 'New customer leads', icon: Inbox, color: Colors.success, bg: Colors.successLight, onPress: go('Enquiries'), permission: Permissions.MANAGE_ENQUIRIES },
-        { id: 'Delivery', label: 'Delivery', subtitle: 'Venues & dispatch', icon: Truck, color: Colors.secondary, bg: Colors.accentLight, onPress: () => navigation.navigate('Delivery'), permission: Permissions.VIEW_DELIVERY_TAB },
+        { id: 'NewOrder', label: 'New order', subtitle: 'Create a catering booking', icon: Plus, primary: true, onPress: go('NewOrder'), permission: Permissions.CREATE_ORDER },
+        { id: 'EventCalendar', label: 'Event calendar', subtitle: 'Month schedule & daily load', icon: CalendarDays, onPress: go('EventCalendar'), permission: Permissions.VIEW_EVENT_CALENDAR },
+        { id: 'KitchenPrep', label: 'Kitchen prep', subtitle: 'Daily cooking sheet & checklist', icon: ChefHat, onPress: go('KitchenPrep'), permission: Permissions.VIEW_KITCHEN_PREP },
+        { id: 'Quotations', label: 'Quotations', subtitle: 'Review & convert estimates', icon: FileText, onPress: go('Quotations'), permission: Permissions.MANAGE_QUOTATIONS },
+        { id: 'Enquiries', label: 'Enquiries', subtitle: 'Incoming customer leads', icon: Inbox, onPress: go('Enquiries'), permission: Permissions.MANAGE_ENQUIRIES },
+        { id: 'Delivery', label: 'Delivery & dispatch', subtitle: 'Venues, drivers & tracking', icon: Truck, onPress: () => navigation.navigate('Delivery'), permission: Permissions.VIEW_DELIVERY_TAB },
       ],
     },
     {
-      title: 'Money',
+      title: 'Finance & Reporting',
       modules: [
-        { id: 'HallExpenses', label: 'Hall expenses', subtitle: 'Milk, ice & on-site buys', icon: Milk, color: Colors.info, bg: Colors.infoLight, onPress: go('HallExpenses'), permission: Permissions.LOG_HALL_EXPENSE },
-        { id: 'Analytics', label: 'Analytics', subtitle: 'Revenue, profit & trends', icon: ChartColumn, color: Colors.primary, bg: Colors.primaryLight, onPress: go('Analytics'), permission: Permissions.VIEW_ANALYTICS },
-        { id: 'OrderFinancials', label: 'Profit by event', subtitle: 'Margin per order', icon: PiggyBank, color: Colors.success, bg: Colors.successLight, onPress: go('OrderFinancials'), permission: Permissions.VIEW_ANALYTICS },
-        { id: 'Bills', label: 'Bills & invoices', subtitle: 'Payments & balance', icon: Receipt, ...TEAL, onPress: () => navigation.navigate('Bills'), permission: Permissions.VIEW_BILLS_TAB },
-        { id: 'Expenses', label: 'Expenses', subtitle: 'Purchases & cash', icon: Wallet, color: Colors.error, bg: Colors.errorLight, onPress: go('Expenses'), permission: Permissions.MANAGE_EXPENSES },
+        { id: 'Analytics', label: 'Analytics', subtitle: 'Revenue, expenses & trends', icon: ChartColumn, onPress: go('Analytics'), permission: Permissions.VIEW_ANALYTICS },
+        { id: 'OrderFinancials', label: 'Profit by event', subtitle: 'Order-level cost & margin', icon: PiggyBank, onPress: go('OrderFinancials'), permission: Permissions.VIEW_ANALYTICS },
+        { id: 'Bills', label: 'Bills & invoices', subtitle: 'Receivables & aging dues', icon: Receipt, onPress: () => navigation.navigate('Bills'), permission: Permissions.VIEW_BILLS_TAB },
+        { id: 'Expenses', label: 'Expenses', subtitle: 'Purchases & cash ledger', icon: Wallet, onPress: go('Expenses'), permission: Permissions.MANAGE_EXPENSES },
+        { id: 'HallExpenses', label: 'Hall expenses', subtitle: 'On-site milk, ice & buys', icon: Milk, onPress: go('HallExpenses'), permission: Permissions.LOG_HALL_EXPENSE },
       ],
     },
     {
-      title: 'Kitchen & customers',
+      title: 'Catalogue & Clients',
       modules: [
-        { id: 'Customers', label: 'Customers', subtitle: 'Clients & contacts', icon: Users, color: Colors.info, bg: Colors.infoLight, onPress: go('Customers'), permission: Permissions.MANAGE_CUSTOMERS },
-        { id: 'Stock', label: 'Menu & stock', subtitle: 'Dishes & pricing', icon: UtensilsCrossed, color: Colors.success, bg: Colors.successLight, onPress: go('Stock'), permission: Permissions.MANAGE_MENU_STOCK },
-        { id: 'Materials', label: 'Inventory', subtitle: 'Raw stock & vessels', icon: Package, color: Colors.warning, bg: Colors.warningLight, onPress: go('Materials'), permission: Permissions.MANAGE_INVENTORY },
+        { id: 'Customers', label: 'Customers', subtitle: 'Client directory & contacts', icon: Users, onPress: go('Customers'), permission: Permissions.MANAGE_CUSTOMERS },
+        { id: 'Stock', label: 'Menu & stock', subtitle: 'Dishes, categories & rates', icon: UtensilsCrossed, onPress: go('Stock'), permission: Permissions.MANAGE_MENU_STOCK },
+        { id: 'Materials', label: 'Inventory', subtitle: 'Raw materials & vessels', icon: Package, onPress: go('Materials'), permission: Permissions.MANAGE_INVENTORY },
       ],
     },
     {
-      title: 'Team & admin',
+      title: 'Growth & Quality',
       modules: [
-        { id: 'Workforce', label: 'Workforce', subtitle: 'Dues & payments', icon: HardHat, color: Colors.warning, bg: Colors.warningLight, onPress: go('Workforce'), permission: Permissions.MANAGE_WORKFORCE },
-        { id: 'Supervisors', label: 'Supervisors', subtitle: 'Event supervisors', icon: UserCheck, color: Colors.purple, bg: Colors.purpleLight, onPress: go('Supervisors'), permission: Permissions.MANAGE_WORKFORCE },
-        { id: 'Users', label: 'App users', subtitle: 'Roles & login PINs', icon: UserCog, ...TEAL, onPress: go('Users'), permission: Permissions.MANAGE_USERS },
-        { id: 'Alerts', label: 'Alerts', subtitle: 'Payments, stock & events', icon: Bell, color: Colors.error, bg: Colors.errorLight, onPress: go('Alerts'), permission: Permissions.VIEW_ALERTS },
+        { id: 'Packages', label: 'Menu packages', subtitle: 'Reusable rate cards & PDF brochures', icon: Layers, onPress: go('Packages'), permission: Permissions.MANAGE_MENU_STOCK },
+        { id: 'IngredientCalc', label: 'Cost & materials', subtitle: 'Shopping qty & margin quote guide', icon: Calculator, onPress: go('IngredientCalc'), permission: Permissions.VIEW_ORDERS_TAB },
+        { id: 'Vessels', label: 'Vessel tracker', subtitle: 'Track handis, cylinders & returns', icon: Box, onPress: go('Vessels'), permission: Permissions.VIEW_ORDERS_TAB },
+        { id: 'Feedback', label: 'Client feedback', subtitle: 'Ratings, kitchen notes & referrals', icon: MessageSquareText, onPress: go('Feedback'), permission: Permissions.VIEW_ORDERS_TAB },
+      ],
+    },
+    {
+      title: 'Team & Administration',
+      modules: [
+        { id: 'Workforce', label: 'Workforce', subtitle: 'Dues, payouts & shifts', icon: HardHat, onPress: go('Workforce'), permission: Permissions.MANAGE_WORKFORCE },
+        { id: 'Supervisors', label: 'Supervisors', subtitle: 'Assigned event supervisors', icon: UserCheck, onPress: go('Supervisors'), permission: Permissions.MANAGE_WORKFORCE },
+        { id: 'Users', label: 'App users', subtitle: 'Roles & login PIN access', icon: UserCog, onPress: go('Users'), permission: Permissions.MANAGE_USERS },
+        { id: 'Alerts', label: 'Alerts', subtitle: 'Payments, stock & notices', icon: Bell, onPress: go('Alerts'), permission: Permissions.VIEW_ALERTS },
       ],
     },
   ]
@@ -91,14 +121,15 @@ const MoreScreen = ({ navigation }: any) => {
     {
       id: 'Refresh',
       label: 'Sync data & cache',
-      hint: 'Refresh local orders and menu data',
+      hint: syncing ? 'Refreshing latest data…' : 'Invalidate cache and pull latest records',
       icon: RefreshCw,
-      onPress: () => showToast('App synced & cache refreshed successfully!', 'success'),
+      loading: syncing,
+      onPress: handleSync,
     },
     {
       id: 'Security',
       label: 'Account details',
-      hint: `Signed in as ${user?.role ? user.role.replace(/_/g, ' ') : 'manager'}`,
+      hint: `Signed in as ${(user?.role || 'manager').replace(/_/g, ' ')}`,
       icon: ShieldCheck,
       onPress: () =>
         Alert.alert(
@@ -110,12 +141,12 @@ const MoreScreen = ({ navigation }: any) => {
     {
       id: 'Help',
       label: 'Help & support',
-      hint: 'Call or email the SKC team',
+      hint: 'Contact the SKC operations desk',
       icon: Headphones,
       onPress: () =>
         Alert.alert(
-          'SKC Caterers Support',
-          'Need assistance with your catering app?\n\nPhone: 9866525102\nEmail: pujyasri1989cya@gmail.com',
+          'Srivatsasa & Koundinya Caterers Support',
+          'Phone: 9866525102\nEmail: pujyasri1989cya@gmail.com',
           [
             { text: 'Call', onPress: () => Linking.openURL('tel:9866525102') },
             { text: 'Email', onPress: () => Linking.openURL('mailto:pujyasri1989cya@gmail.com') },
@@ -125,122 +156,123 @@ const MoreScreen = ({ navigation }: any) => {
     },
   ];
 
-  const confirmSignOut = () =>
-    Alert.alert('Sign out', 'Are you sure you want to sign out of SKC Caterers?', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Sign out', style: 'destructive', onPress: signOut },
-    ]);
-
-  const roleLabel = (user?.role || 'manager').replace(/_/g, ' ');
+  const roleLabel = (user?.role || 'manager').replace(/_/g, ' ').toUpperCase();
 
   return (
     <View style={styles.container}>
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 40 }}>
-        {/* Profile Header */}
-        <LinearGradient
-          colors={Gradients.brand}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={[styles.hero, { paddingTop: insets.top + 16 }]}
-        >
-          <View style={styles.heroDecorA} />
-          <View style={styles.heroDecorB} />
-
-          <View style={styles.profileRow}>
-            <View style={styles.avatarRing}>
-              <Image source={LOGO} style={styles.avatarImg} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.userName} numberOfLines={1}>
-                {user?.username || 'SKC User'}
-              </Text>
-              <View style={styles.roleBadgeRow}>
-                <View style={styles.rolePill}>
-                  <ShieldCheck size={12} color={Colors.secondary} />
-                  <Text style={styles.roleText}>{roleLabel}</Text>
-                </View>
-                <View style={styles.statusDot}>
-                  <View style={styles.dot} />
-                  <Text style={styles.statusText}>Active</Text>
-                </View>
+      {/* Clean Corporate Profile Header */}
+      <View style={[styles.header, { paddingTop: insets.top + 14 }]}>
+        <View style={styles.profileRow}>
+          <View style={styles.avatarBox}>
+            <Image source={LOGO} style={styles.avatarImg} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.userName} numberOfLines={1}>{user?.username || 'SKC User'}</Text>
+            <View style={styles.metaRow}>
+              <View style={styles.rolePill}>
+                <Text style={styles.roleText}>{roleLabel}</Text>
+              </View>
+              <View style={styles.statusRow}>
+                <View style={styles.activeDot} />
+                <Text style={styles.statusText}>Active session</Text>
               </View>
             </View>
           </View>
-        </LinearGradient>
+        </View>
+      </View>
+      <View style={styles.goldRule} />
 
-        <View style={styles.body}>
-          {/* Business modules, grouped */}
-          {moduleSections.map((section) => (
-            <View key={section.title} style={styles.sectionWrap}>
-              <View style={styles.sectionHeader}>
-                <Text style={styles.sectionTitle}>{section.title}</Text>
-                <Text style={styles.sectionCount}>{section.modules.length} {section.modules.length === 1 ? 'tool' : 'tools'}</Text>
-              </View>
-              <View style={styles.grid2Col}>
-                {section.modules.map((m) => (
-                  <PressableScale
-                    key={m.id}
-                    onPress={m.onPress}
-                    style={styles.moduleCard}
-                    scaleTo={0.96}
-                  >
-                    <View style={[styles.moduleIconBox, { backgroundColor: m.bg }]}>
-                      <m.icon size={22} color={m.color} strokeWidth={2.2} />
-                    </View>
-                    <View style={styles.moduleContent}>
-                      <Text style={styles.moduleTitle} numberOfLines={1}>
-                        {m.label}
-                      </Text>
-                      <Text style={styles.moduleSubtitle} numberOfLines={2}>
-                        {m.subtitle}
-                      </Text>
-                    </View>
-                  </PressableScale>
-                ))}
-              </View>
-            </View>
-          ))}
-
-          {/* Settings Section */}
-          <View style={styles.sectionWrap}>
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
+        {moduleSections.map((section, sectionIdx) => (
+          <FadeInSection key={section.title} delay={sectionIdx * 40} offset={8} style={styles.sectionWrap}>
             <View style={styles.sectionHeader}>
-              <Text style={styles.sectionTitle}>Preferences</Text>
+              <Text style={styles.sectionTitle}>{section.title.toUpperCase()}</Text>
+              <Text style={styles.sectionCount}>{section.modules.length}</Text>
             </View>
-            <View style={styles.settingsCard}>
-              {settings.map((item, index) => (
+            <View style={styles.listCard}>
+              {section.modules.map((m, idx) => (
                 <Pressable
-                  key={item.id}
-                  onPress={item.onPress}
+                  key={m.id}
+                  onPress={m.onPress}
                   style={({ pressed }) => [
-                    styles.settingsRow,
-                    index < settings.length - 1 && styles.rowDivider,
-                    pressed && { backgroundColor: Colors.surfaceSubtle },
+                    styles.row,
+                    idx < section.modules.length - 1 && styles.rowDivider,
+                    pressed && styles.rowPressed,
                   ]}
+                  accessibilityRole="button"
+                  accessibilityLabel={m.label}
                 >
-                  <View style={styles.settingsIcon}>
-                    <item.icon size={18} color={Colors.textSecondary} strokeWidth={2} />
+                  <View style={[styles.rowIcon, m.primary && styles.rowIconPrimary]}>
+                    <m.icon size={17} color={m.primary ? Colors.white : Colors.textSecondary} strokeWidth={1.85} />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.settingsLabel}>{item.label}</Text>
-                    <Text style={styles.settingsHint} numberOfLines={1}>
-                      {item.hint}
-                    </Text>
+                    <Text style={styles.rowTitle} numberOfLines={1}>{m.label}</Text>
+                    <Text style={styles.rowSubtitle} numberOfLines={1}>{m.subtitle}</Text>
                   </View>
-                  <ChevronRight size={18} color={Colors.textTertiary} />
+                  <ChevronRight size={16} color={Colors.textTertiary} strokeWidth={1.9} />
                 </Pressable>
               ))}
             </View>
+          </FadeInSection>
+        ))}
+
+        <FadeInSection delay={moduleSections.length * 40} offset={8} style={styles.sectionWrap}>
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>SYSTEM & PREFERENCES</Text>
           </View>
+          <View style={styles.listCard}>
+            {settings.map((item, idx) => (
+              <Pressable
+                key={item.id}
+                onPress={item.onPress}
+                style={({ pressed }) => [
+                  styles.row,
+                  idx < settings.length - 1 && styles.rowDivider,
+                  pressed && styles.rowPressed,
+                ]}
+              >
+                <View style={styles.rowIcon}>
+                  {item.loading ? (
+                    <ActivityIndicator size="small" color={Colors.primary} />
+                  ) : (
+                    <item.icon size={17} color={Colors.textSecondary} strokeWidth={1.85} />
+                  )}
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.rowTitle}>{item.label}</Text>
+                  <Text style={styles.rowSubtitle} numberOfLines={1}>{item.hint}</Text>
+                </View>
+                <ChevronRight size={16} color={Colors.textTertiary} strokeWidth={1.9} />
+              </Pressable>
+            ))}
+          </View>
+        </FadeInSection>
 
-          {/* Sign Out Button */}
-          <PressableScale style={styles.logoutButton} onPress={confirmSignOut} scaleTo={0.97}>
-            <LogOut size={18} color={Colors.error} strokeWidth={2.2} />
-            <Text style={styles.logoutText}>Sign out of account</Text>
-          </PressableScale>
+        <Pressable
+          style={({ pressed }) => [styles.logoutButton, pressed && { backgroundColor: Colors.errorLight }]}
+          onPress={() => setSignOutOpen(true)}
+          accessibilityRole="button"
+          accessibilityLabel="Sign out"
+        >
+          <LogOut size={16} color={Colors.error} strokeWidth={2} />
+          <Text style={styles.logoutText}>Sign out</Text>
+        </Pressable>
 
-          <Text style={styles.version}>Sri Krishna Caterers · v1.0.0</Text>
-        </View>
+        <Text style={styles.version}>Srivatsasa & Koundinya Caterers · Executive Suite · v1.0.0</Text>
       </ScrollView>
+
+      <ConfirmSheet
+        visible={signOutOpen}
+        onClose={() => setSignOutOpen(false)}
+        onConfirm={() => {
+          setSignOutOpen(false);
+          signOut();
+        }}
+        title="Sign out"
+        message="Are you sure you want to end your current session on Srivatsasa & Koundinya Caterers?"
+        confirmLabel="Sign out"
+        destructive
+      />
     </View>
   );
 };
@@ -248,164 +280,98 @@ const MoreScreen = ({ navigation }: any) => {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
 
-  hero: {
+  header: {
+    backgroundColor: Colors.primaryDark,
     paddingHorizontal: Spacing.screen,
-    paddingBottom: 28,
-    borderBottomLeftRadius: 28,
-    borderBottomRightRadius: 28,
-    overflow: 'hidden',
+    paddingBottom: 16,
   },
-  heroDecorA: {
-    position: 'absolute',
-    width: 220,
-    height: 220,
-    borderRadius: 110,
-    backgroundColor: 'rgba(255,255,255,0.06)',
-    top: -60,
-    right: -40,
-  },
-  heroDecorB: {
-    position: 'absolute',
-    width: 140,
-    height: 140,
-    borderRadius: 70,
-    backgroundColor: 'rgba(201,151,43,0.18)',
-    bottom: -40,
-    left: -20,
-  },
-  profileRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingTop: 4 },
-  avatarRing: {
-    width: 62,
-    height: 62,
-    borderRadius: 31,
-    backgroundColor: Colors.white,
+  goldRule: { height: 2, backgroundColor: Colors.secondary },
+  profileRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  avatarBox: {
+    width: 52,
+    height: 52,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 2.5,
-    borderColor: Colors.secondary,
-    ...Shadows.small,
   },
-  avatarImg: { width: 44, height: 44, borderRadius: 22, resizeMode: 'contain' },
-  userName: {
-    fontSize: 21,
-    fontWeight: '800',
-    color: Colors.white,
-    letterSpacing: -0.4,
-    textTransform: 'capitalize',
-  },
-  roleBadgeRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6 },
+  avatarImg: { width: 52, height: 52, resizeMode: 'contain' },
+  userName: { fontFamily: Fonts.bold, fontSize: 18, color: Colors.white, textTransform: 'capitalize' },
+  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 4 },
   rolePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: 'rgba(0,0,0,0.25)',
-    borderRadius: Radii.pill,
-    paddingHorizontal: 10,
-    paddingVertical: 3.5,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    borderRadius: Radii.xs,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
     borderWidth: 1,
-    borderColor: 'rgba(201,151,43,0.4)',
+    borderColor: 'rgba(255,255,255,0.18)',
   },
-  roleText: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: Colors.secondary,
-    textTransform: 'uppercase',
-    letterSpacing: 0.6,
-  },
-  statusDot: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: 'rgba(255,255,255,0.14)',
-    borderRadius: Radii.pill,
-    paddingHorizontal: 8,
-    paddingVertical: 3.5,
-  },
-  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#34D399' },
-  statusText: { fontSize: 11, fontWeight: '600', color: 'rgba(255,255,255,0.9)' },
+  roleText: { fontFamily: Fonts.bold, fontSize: 9.5, color: Colors.secondaryLight, letterSpacing: 0.7 },
+  statusRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  activeDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#34D399' },
+  statusText: { fontFamily: Fonts.medium, fontSize: 11.5, color: 'rgba(255,255,255,0.78)' },
 
-  body: { paddingHorizontal: Spacing.screen, paddingTop: 16 },
-
-  sectionWrap: { marginTop: 18 },
+  scrollContent: { paddingHorizontal: Spacing.screen, paddingTop: 12, paddingBottom: 40 },
+  sectionWrap: { marginTop: 16 },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 10,
+    marginBottom: 7,
     paddingHorizontal: 2,
   },
-  sectionTitle: { fontSize: 15, fontWeight: '800', color: Colors.text, letterSpacing: -0.2 },
-  sectionCount: { fontSize: 12, fontWeight: '600', color: Colors.textTertiary },
+  sectionTitle: { fontFamily: Fonts.bold, fontSize: 10.5, color: Colors.textTertiary, letterSpacing: 0.8 },
+  sectionCount: { fontFamily: Fonts.semiBold, fontSize: 11, color: Colors.textTertiary },
 
-  /* 2-Column Balanced Module Grid */
-  grid2Col: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  moduleCard: {
-    width: '48.5%',
-    backgroundColor: Colors.surface,
-    borderRadius: Radii.xl,
-    padding: 14,
-    gap: 12,
-    borderWidth: 1,
-    borderColor: Colors.borderLight,
-    ...Shadows.small,
-  },
-  moduleIconBox: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  moduleContent: { alignSelf: 'stretch' },
-  moduleTitle: { fontSize: 14.5, fontWeight: '800', color: Colors.text, letterSpacing: -0.2 },
-  moduleSubtitle: { fontSize: 12, color: Colors.textSecondary, marginTop: 3, lineHeight: 16 },
-
-  /* Settings Card */
-  settingsCard: {
+  listCard: {
     backgroundColor: Colors.surface,
     borderRadius: Radii.xl,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: Colors.borderLight,
+    borderColor: Colors.border,
     ...Shadows.small,
   },
-  settingsRow: {
+  row: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    paddingVertical: 13,
+    paddingVertical: 12,
     paddingHorizontal: 14,
   },
+  rowPressed: { backgroundColor: Colors.surfaceSubtle },
   rowDivider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Colors.borderLight },
-  settingsIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
+  rowIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: Radii.sm,
     backgroundColor: Colors.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: Colors.borderLight,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  settingsLabel: { fontSize: 14.5, fontWeight: '700', color: Colors.text },
-  settingsHint: { fontSize: 12, color: Colors.textSecondary, marginTop: 1.5 },
+  rowIconPrimary: {
+    backgroundColor: Colors.primary,
+    borderColor: Colors.primaryDark,
+  },
+  rowTitle: { fontFamily: Fonts.semiBold, fontSize: 14, color: Colors.text },
+  rowSubtitle: { fontFamily: Fonts.regular, fontSize: 12, color: Colors.textSecondary, marginTop: 1 },
 
   logoutButton: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    height: 50,
+    height: 46,
     borderRadius: Radii.lg,
     backgroundColor: Colors.surface,
     marginTop: 22,
-    borderWidth: 1.2,
-    borderColor: Colors.errorLight,
-    ...Shadows.small,
+    borderWidth: 1,
+    borderColor: '#EBC6CB',
   },
-  logoutText: { fontSize: 14.5, fontWeight: '700', color: Colors.error },
+  logoutText: { fontFamily: Fonts.semiBold, fontSize: 14, color: Colors.error },
   version: {
+    fontFamily: Fonts.medium,
     textAlign: 'center',
-    fontSize: 11.5,
-    fontWeight: '500',
+    fontSize: 11,
     color: Colors.textTertiary,
     marginTop: 18,
   },

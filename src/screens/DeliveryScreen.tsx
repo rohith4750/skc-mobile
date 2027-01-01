@@ -33,7 +33,7 @@ import { trackingService } from '../services/trackingService';
 import { useAuth } from '../services/AuthContext';
 import { hasPermission, Permissions, UserRole } from '../utils/rbac';
 import { useToast } from '../components/Toast';
-import { Avatar, Button, EmptyState, IconButton, ScreenHeader, SkeletonCard } from '../components/ui';
+import { AppSheet, Avatar, Button, EmptyState, IconButton, ScreenHeader, SkeletonCard } from '../components/ui';
 import DeliveryCard from '../components/delivery/DeliveryCard';
 import { buildDeliveryStops, groupDeliveryStops, DeliveryStop } from '../components/delivery/deliveryStops';
 import { openDialer, openDirections } from '../components/customers/contactActions';
@@ -395,65 +395,48 @@ const DeliveryScreen = ({ navigation }: any) => {
         />
       )}
 
-      {/* Driver picker — bottom sheet */}
-      <Modal
+      {/* Driver picker — unified animated bottom sheet */}
+      <AppSheet
         visible={showDriverModal}
-        animationType="slide"
-        transparent
-        statusBarTranslucent
-        onRequestClose={() => setShowDriverModal(false)}
+        onClose={() => setShowDriverModal(false)}
+        title="Select driver"
+        subtitle="Your trips will be tracked under this profile"
+        showClose
+        avoidKeyboard={false}
+        scrollable={false}
+        maxBodyHeight={420}
       >
-        <Pressable style={styles.backdrop} onPress={() => setShowDriverModal(false)} />
-        <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 16) }]}>
-          <View style={styles.sheetHandle} />
-          <View style={styles.sheetHeader}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.sheetTitle}>Select driver</Text>
-              <Text style={styles.sheetSubtitle}>Your trips will be tracked under this profile</Text>
-            </View>
-            <Pressable
-              onPress={() => setShowDriverModal(false)}
-              style={styles.sheetClose}
-              hitSlop={6}
-              accessibilityRole="button"
-              accessibilityLabel="Close"
-            >
-              <X size={18} color={Colors.text} />
-            </Pressable>
-          </View>
-          <FlatList
-            data={transportDrivers}
-            keyExtractor={(item) => item.id}
-            style={{ maxHeight: 420 }}
-            showsVerticalScrollIndicator={false}
-            renderItem={({ item }) => {
-              const active = selectedDriver?.id === item.id;
-              return (
-                <Pressable
-                  style={({ pressed }) => [styles.driverItem, active && styles.driverItemActive, pressed && { opacity: 0.8 }]}
-                  onPress={() => handleSelectDriver(item)}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: active }}
-                >
-                  <Avatar name={item.name} size={40} />
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text style={[styles.driverName, active && { color: Colors.primary }]} numberOfLines={1}>{item.name}</Text>
-                    {!!item.phone && <Text style={styles.driverMeta} numberOfLines={1}>{item.phone}</Text>}
-                  </View>
-                  {active && <CheckCircle2 size={22} color={Colors.primary} />}
-                </Pressable>
-              );
-            }}
-            ListEmptyComponent={
-              <EmptyState
-                icon={UserRound}
-                title="No driver profiles"
-                message="Add active transport staff in Workforce to start tracking."
-              />
-            }
-          />
-        </View>
-      </Modal>
+        <FlatList
+          data={transportDrivers}
+          keyExtractor={(item) => item.id}
+          showsVerticalScrollIndicator={false}
+          renderItem={({ item }) => {
+            const active = selectedDriver?.id === item.id;
+            return (
+              <Pressable
+                style={({ pressed }) => [styles.driverItem, active && styles.driverItemActive, pressed && { opacity: 0.8 }]}
+                onPress={() => handleSelectDriver(item)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+              >
+                <Avatar name={item.name} size={40} />
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={[styles.driverName, active && { color: Colors.primary }]} numberOfLines={1}>{item.name}</Text>
+                  {!!item.phone && <Text style={styles.driverMeta} numberOfLines={1}>{item.phone}</Text>}
+                </View>
+                {active && <CheckCircle2 size={22} color={Colors.primary} />}
+              </Pressable>
+            );
+          }}
+          ListEmptyComponent={
+            <EmptyState
+              icon={UserRound}
+              title="No driver profiles"
+              message="Add active transport staff in Workforce to start tracking."
+            />
+          }
+        />
+      </AppSheet>
     </View>
   );
 };

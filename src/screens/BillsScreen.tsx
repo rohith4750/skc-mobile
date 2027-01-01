@@ -1,7 +1,7 @@
 import React, { useState, useCallback, useMemo } from 'react';
 import { StyleSheet, View, Text, FlatList, RefreshControl, ScrollView, Pressable, ActivityIndicator } from 'react-native';
 import { AlertTriangle, ChevronLeft, ChevronRight, Clock, Download, FileDown, Receipt, SlidersHorizontal } from 'lucide-react-native';
-import { Colors, Radii, Spacing, Typography } from '../theme/colors';
+import { Colors, Fonts, Radii, Spacing, Typography, TabularNums } from '../theme/colors';
 import { useToast } from '../components/Toast';
 import { useGetBillsQuery } from '../services/adminApi';
 import { shareOrderPdf } from '../utils/pdfSharing';
@@ -11,6 +11,7 @@ import {
   Button,
   Card,
   Chip,
+  DensityToggle,
   EmptyState,
   IconButton,
   PressableScale,
@@ -74,6 +75,8 @@ const BillsScreen = ({ navigation }: any) => {
   const [sharingId, setSharingId] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [viewMode, setViewMode] = useState<'cards' | 'compact'>('cards');
+  const [agingFilter, setAgingFilter] = useState<'ALL' | 'TODAY' | 'OVER7' | 'OVER30'>('ALL');
 
   const {
     data: bills = [],
@@ -117,14 +120,46 @@ const BillsScreen = ({ navigation }: any) => {
     });
   }, [bills, selectedMonth, selectedYear, searchQuery]);
 
+  const agingStats = useMemo(() => {
+    const startToday = new Date();
+    startToday.setHours(0, 0, 0, 0);
+    const todayMs = startToday.getTime();
+    let today = 0;
+    let over7 = 0;
+    let over30 = 0;
+    periodBills.forEach((b) => {
+      const due = billDue(b);
+      if (due <= 0) return;
+      const d = new Date(b.order?.eventDate || b.createdAt || 0);
+      d.setHours(0, 0, 0, 0);
+      const diffDays = Math.floor((todayMs - d.getTime()) / 86400000);
+      if (diffDays >= 30) over30 += due;
+      else if (diffDays >= 7) over7 += due;
+      else if (diffDays >= 0) today += due;
+    });
+    return { today, over7, over30 };
+  }, [periodBills]);
+
   const filteredBills = useMemo(
     () =>
       periodBills.filter((bill) => {
-        if (filter === 'PAID') return isPaid(bill);
-        if (filter === 'UNPAID') return !isPaid(bill);
+        if (filter === 'PAID' && !isPaid(bill)) return false;
+        if (filter === 'UNPAID' && isPaid(bill)) return false;
+        if (agingFilter !== 'ALL') {
+          const due = billDue(bill);
+          if (due <= 0) return false;
+          const startToday = new Date();
+          startToday.setHours(0, 0, 0, 0);
+          const d = new Date(bill.order?.eventDate || bill.createdAt || 0);
+          d.setHours(0, 0, 0, 0);
+          const diffDays = Math.floor((startToday.getTime() - d.getTime()) / 86400000);
+          if (agingFilter === 'OVER30') return diffDays >= 30;
+          if (agingFilter === 'OVER7') return diffDays >= 7 && diffDays < 30;
+          if (agingFilter === 'TODAY') return diffDays >= 0 && diffDays < 7;
+        }
         return true;
       }),
-    [periodBills, filter]
+    [periodBills, filter, agingFilter]
   );
 
   const counts = useMemo(() => {
@@ -209,61 +244,82 @@ const BillsScreen = ({ navigation }: any) => {
     const eventDate = item.order?.eventDate || item.createdAt;
     const isSharing = sharingId === item.id;
 
-    return (
-      <Card style={styles.billCard} onPress={() => openOrder(item)}>
-        <View style={styles.cardTop}>
-          <Avatar name={name} size={44} />
+    if (viewMode === 'compact') {
+      return (
+        <Pressable
+          style={({ pressed }) => [styles.compactRow, pressed && { backgroundColor: Colors.surfaceSubtle }]}
+          onPress={() => openOrder(item)}
+        >
           <View style={{ flex: 1 }}>
-            <Text style={styles.customerName} numberOfLines={1}>{name}</Text>
-            <Text style={styles.billMeta} numberOfLines={1}>
-              #{item.id.slice(-6).toUpperCase()} · {formatShortDate(eventDate)}
-              {item.order?.eventName ? ` · ${item.order.eventName}` : ''}
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <Text style={styles.compactId}>#{item.id.slice(-6).toUpperCase()}</Text>
+              <Text style={styles.compactName} numberOfLines={1}>{name}</Text>
+            </View>
+            <Text style={styles.compactSub} numberOfLines={1}>
+              {formatShortDate(eventDate)}{due > 0 ? ` · ${formatINRCompact(due)} due` : ' · Settled'}
             </Text>
           </View>
-          <StatusBadge status={billBadgeStatus(item)} />
-        </View>
+          <View style={{ alignItems: 'flex-end', gap: 3 }}>
+            <Text style={styles.compactAmount}>{formatINR(total)}</Text>
+            <StatusBadge status={billBadgeStatus(item)} size="sm" />
+          </View>
+        </Pressable>
+      );
+    }
 
-        <View style={styles.moneyBlock}>
-          <View style={styles.moneyRow}>
-            <Text style={styles.totalValue} numberOfLines={1}>{formatINR(total)}</Text>
-            {due > 0 && (
-              <Text style={styles.dueValue} numberOfLines={1}>{formatINR(due)} due</Text>
-            )}
-          </View>
-          <View style={styles.track}>
-            <View style={[styles.trackFill, { width: `${pct * 100}%`, backgroundColor: due > 0 ? Colors.warning : Colors.success }]} />
-          </View>
-          <Text style={styles.trackCaption}>
-            {total === 0 ? 'No amount billed' : due > 0 ? `${formatINRCompact(paid)} paid of ${formatINRCompact(total)}` : 'Fully paid'}
-          </Text>
-        </View>
+    const accent = due > 0 ? Colors.warning : Colors.success;
 
-        <View style={styles.cardFooter}>
-          <View style={styles.footerInfo}>
-            <Clock size={13} color={Colors.textTertiary} />
-            <Text style={styles.footerText} numberOfLines={1}>
-              {last ? `Last payment ${formatShortDate(last)}` : 'Awaiting payment'}
-            </Text>
+    return (
+      <PressableScale style={styles.billCard} onPress={() => openOrder(item)} scaleTo={0.99}>
+        <View style={[styles.statusStripe, { backgroundColor: accent }]} />
+        <View style={styles.billInner}>
+          <View style={styles.cardTop}>
+            <Avatar name={name} size={36} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={styles.customerName} numberOfLines={1}>{name}</Text>
+              <Text style={styles.billMeta} numberOfLines={1}>
+                #{item.id.slice(-6).toUpperCase()} · {formatShortDate(eventDate)}
+                {item.order?.eventName ? ` · ${item.order.eventName}` : ''}
+              </Text>
+            </View>
+            <StatusBadge status={billBadgeStatus(item)} size="sm" />
           </View>
-          <Pressable
-            onPress={() => shareBillPdf(item)}
-            disabled={!!sharingId}
-            hitSlop={6}
-            style={({ pressed }) => [styles.pdfBtn, pressed && { opacity: 0.7 }]}
-            accessibilityRole="button"
-            accessibilityLabel="Share bill PDF"
-          >
-            {isSharing ? (
-              <ActivityIndicator size="small" color={Colors.primary} />
-            ) : (
-              <>
-                <Download size={15} color={Colors.primary} strokeWidth={2.4} />
-                <Text style={styles.pdfBtnText}>PDF</Text>
-              </>
-            )}
-          </Pressable>
+
+          <View style={styles.cardFooter}>
+            <View style={{ flex: 1 }}>
+              <View style={styles.moneyRow}>
+                <Text style={styles.totalValue} numberOfLines={1}>{formatINR(total)}</Text>
+                <Text style={[styles.dueValue, due === 0 && { color: Colors.success }]} numberOfLines={1}>
+                  {due > 0 ? `${formatINR(due)} due` : 'Settled'}
+                </Text>
+              </View>
+              <View style={styles.track}>
+                <View style={[styles.trackFill, { width: `${pct * 100}%`, backgroundColor: accent }]} />
+              </View>
+              <Text style={styles.trackCaption} numberOfLines={1}>
+                {last ? `Last payment ${formatShortDate(last)}` : 'Awaiting payment'}
+              </Text>
+            </View>
+            <Pressable
+              onPress={() => shareBillPdf(item)}
+              disabled={!!sharingId}
+              hitSlop={6}
+              style={({ pressed }) => [styles.pdfBtn, pressed && { opacity: 0.7 }]}
+              accessibilityRole="button"
+              accessibilityLabel="Share bill PDF"
+            >
+              {isSharing ? (
+                <ActivityIndicator size="small" color={Colors.primary} />
+              ) : (
+                <>
+                  <Download size={13} color={Colors.text} strokeWidth={2} />
+                  <Text style={styles.pdfBtnText}>PDF</Text>
+                </>
+              )}
+            </Pressable>
+          </View>
         </View>
-      </Card>
+      </PressableScale>
     );
   };
 
@@ -290,6 +346,29 @@ const BillsScreen = ({ navigation }: any) => {
           <Text style={[styles.splitValue, { color: Colors.error }]} numberOfLines={1} adjustsFontSizeToFit>{formatINR(financialStats.due)}</Text>
         </PressableScale>
       </View>
+      {(agingStats.today > 0 || agingStats.over7 > 0 || agingStats.over30 > 0) && (
+        <View style={styles.agingRow}>
+          {[
+            { key: 'TODAY' as const, label: 'Due 0–6d', value: agingStats.today, tint: Colors.warning },
+            { key: 'OVER7' as const, label: 'Overdue 7d+', value: agingStats.over7, tint: '#C45B12' },
+            { key: 'OVER30' as const, label: 'Overdue 30d+', value: agingStats.over30, tint: Colors.error },
+          ].map((band) => {
+            const active = agingFilter === band.key;
+            return (
+              <Pressable
+                key={band.key}
+                onPress={() => setAgingFilter(active ? 'ALL' : band.key)}
+                style={[styles.agingCell, active && { borderColor: band.tint, backgroundColor: Colors.surfaceSubtle }]}
+              >
+                <Text style={styles.agingLabel} numberOfLines={1}>{band.label}</Text>
+                <Text style={[styles.agingVal, { color: band.value > 0 ? band.tint : Colors.textTertiary }]} numberOfLines={1}>
+                  {formatINRCompact(band.value)}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
     </Card>
   );
 
@@ -316,6 +395,7 @@ const BillsScreen = ({ navigation }: any) => {
             onChangeText={setSearchQuery}
             placeholder="Search name, phone or bill no."
           />
+          <DensityToggle value={viewMode} onChange={setViewMode} />
           <IconButton
             icon={SlidersHorizontal}
             onPress={() => setIsFiltersVisible(true)}
@@ -450,47 +530,82 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   splitCell: { flex: 1, alignItems: 'center', paddingVertical: 8, paddingHorizontal: 4, minHeight: 44, borderRadius: Radii.md },
-  splitLabel: { ...Typography.overline, fontSize: 10.5, color: Colors.textSecondary },
-  splitValue: { fontSize: 18, fontWeight: '800', letterSpacing: -0.4, marginTop: 4 },
+  splitLabel: { ...Typography.overline, fontSize: 10, color: Colors.textSecondary },
+  splitValue: { fontFamily: Fonts.bold, fontSize: 17, letterSpacing: -0.4, marginTop: 4, ...TabularNums },
   splitDivider: { width: 1, height: 32, backgroundColor: Colors.border },
+  agingRow: { flexDirection: 'row', gap: 8, marginTop: 10 },
+  agingCell: {
+    flex: 1,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    paddingVertical: 8,
+    paddingHorizontal: 8,
+    alignItems: 'center',
+  },
+  agingLabel: { fontFamily: Fonts.semiBold, fontSize: 10, color: Colors.textTertiary, textTransform: 'uppercase', letterSpacing: 0.4 },
+  agingVal: { fontFamily: Fonts.bold, fontSize: 13.5, marginTop: 2, ...TabularNums },
+  compactRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: Colors.surface,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: Colors.border,
+  },
+  compactId: { fontFamily: Fonts.bold, fontSize: 11.5, color: Colors.primary, ...TabularNums },
+  compactName: { fontFamily: Fonts.semiBold, fontSize: 14, color: Colors.text, flexShrink: 1 },
+  compactSub: { fontFamily: Fonts.regular, fontSize: 11.5, color: Colors.textSecondary, marginTop: 2, ...TabularNums },
+  compactAmount: { fontFamily: Fonts.bold, fontSize: 13.5, color: Colors.text, ...TabularNums },
 
-  billCard: { marginBottom: 12 },
-  cardTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  customerName: { fontSize: 16, fontWeight: '700', color: Colors.text, letterSpacing: -0.2 },
-  billMeta: { fontSize: 12.5, color: Colors.textSecondary, marginTop: 2 },
+  billCard: {
+    flexDirection: 'row',
+    backgroundColor: Colors.surface,
+    borderRadius: Radii.lg,
+    marginBottom: 8,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    overflow: 'hidden',
+  },
+  statusStripe: { width: 3 },
+  billInner: { flex: 1, paddingHorizontal: 12, paddingVertical: 11 },
+  cardTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  customerName: { fontFamily: Fonts.semiBold, fontSize: 14.5, color: Colors.text, letterSpacing: -0.2 },
+  billMeta: { fontFamily: Fonts.regular, fontSize: 11.5, color: Colors.textSecondary, marginTop: 1.5, ...TabularNums },
 
-  moneyBlock: { marginTop: 14, paddingTop: 12, borderTopWidth: 1, borderTopColor: Colors.borderLight },
-  moneyRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 12 },
-  totalValue: { fontSize: 20, fontWeight: '800', color: Colors.text, letterSpacing: -0.4, flexShrink: 1 },
-  dueValue: { fontSize: 13, fontWeight: '700', color: Colors.error },
-  track: { height: 5, borderRadius: 3, backgroundColor: Colors.surfaceSubtle, marginTop: 8, overflow: 'hidden' },
-  trackFill: { height: '100%', borderRadius: 3 },
-  trackCaption: { fontSize: 12, fontWeight: '600', color: Colors.textSecondary, marginTop: 6 },
+  moneyRow: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
+  totalValue: { fontFamily: Fonts.bold, fontSize: 15.5, color: Colors.text, letterSpacing: -0.3, ...TabularNums },
+  dueValue: { fontFamily: Fonts.semiBold, fontSize: 11.5, color: Colors.error, ...TabularNums },
+  track: { height: 3, borderRadius: 2, backgroundColor: Colors.surfaceSubtle, marginTop: 5, overflow: 'hidden', maxWidth: 220 },
+  trackFill: { height: '100%', borderRadius: 2 },
+  trackCaption: { fontFamily: Fonts.regular, fontSize: 11, color: Colors.textTertiary, marginTop: 4, ...TabularNums },
 
   cardFooter: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 12,
-    marginTop: 12,
-    paddingTop: 10,
-    borderTopWidth: 1,
+    gap: 10,
+    marginTop: 9,
+    paddingTop: 9,
+    borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: Colors.borderLight,
   },
-  footerInfo: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6 },
-  footerText: { flex: 1, fontSize: 12, color: Colors.textTertiary, fontWeight: '500' },
   pdfBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-    minWidth: 76,
-    height: 38,
-    paddingHorizontal: 14,
-    borderRadius: Radii.pill,
-    backgroundColor: Colors.primaryLight,
+    gap: 4,
+    minWidth: 62,
+    height: 30,
+    paddingHorizontal: 10,
+    borderRadius: Radii.sm,
+    backgroundColor: Colors.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: Colors.border,
   },
-  pdfBtnText: { fontSize: 13, fontWeight: '700', color: Colors.primary },
+  pdfBtnText: { fontFamily: Fonts.semiBold, fontSize: 11.5, color: Colors.text },
 
   sheetReset: { fontSize: 14, fontWeight: '700', color: Colors.primary },
   filterGroupLabel: { fontSize: 14, fontWeight: '700', color: Colors.text, marginTop: 14, marginBottom: 10 },

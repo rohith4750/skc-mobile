@@ -100,7 +100,7 @@ export const buildPrepSheetHtml = (sheet: PrepSheet, opts: { includeQuotations: 
 <body>
   <div class="brand">
     <div>
-      <div class="co">SKC Caterers</div>
+      <div class="co">Srivatsasa & Koundinya Caterers</div>
       <h1>Kitchen Prep List</h1>
     </div>
     <div class="date">${esc(formatDayLong(sheet.dateKey))}</div>

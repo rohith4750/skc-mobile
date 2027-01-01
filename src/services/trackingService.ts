@@ -80,7 +80,7 @@ class TrackingService {
           distanceInterval: 10, // 10 meters
           showsBackgroundLocationIndicator: true,
           foregroundService: {
-            notificationTitle: 'SKC Caterers Tracking',
+            notificationTitle: 'Srivatsasa & Koundinya Caterers',
             notificationBody: 'Delivering orders...',
             notificationColor: '#FF6B00',
           },

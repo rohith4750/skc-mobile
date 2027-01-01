@@ -12,7 +12,7 @@ import {
   AlertTriangle,
   Mail,
 } from 'lucide-react-native';
-import { Colors, Radii, Shadows, Spacing } from '../theme/colors';
+import { Colors, Fonts, Radii, Shadows, Spacing, TabularNums } from '../theme/colors';
 import { useGetCustomersQuery, useDeleteCustomerMutation, Customer } from '../services/customerApi';
 import { useAuth } from '../services/AuthContext';
 import { hasPermission, Permissions } from '../utils/rbac';
@@ -183,8 +183,8 @@ const CustomersScreen = ({ navigation }: any) => {
           <ActionButton
             icon={Phone}
             label="Call"
-            tint={Colors.primary}
-            bg={Colors.primaryLight}
+            tint={Colors.text}
+            bg={Colors.surfaceSubtle}
             disabled={!hasPhone}
             onPress={() => handleCall(item.phone)}
           />
@@ -323,62 +323,64 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    height: 44,
-    paddingHorizontal: 16,
-    borderRadius: Radii.pill,
+    height: 36,
+    paddingHorizontal: 12,
+    borderRadius: Radii.md,
     backgroundColor: Colors.primary,
-    ...Shadows.brandGlow,
   },
-  newBtnText: { color: Colors.white, fontWeight: '800', fontSize: 14 },
-  search: { marginTop: 12 },
+  newBtnText: { fontFamily: Fonts.semiBold, color: Colors.white, fontSize: 13 },
+  search: { marginTop: 10 },
 
-  list: { padding: Spacing.screen, paddingBottom: 32, flexGrow: 1 },
+  list: { paddingHorizontal: Spacing.screen, paddingTop: 10, paddingBottom: 32, flexGrow: 1 },
 
   card: {
     backgroundColor: Colors.surface,
-    borderRadius: Radii.xl,
-    padding: Spacing.lg,
-    marginBottom: Spacing.md,
-    ...Shadows.small,
+    borderRadius: Radii.lg,
+    padding: 12,
+    marginBottom: 8,
+    borderWidth: 1,
+    borderColor: Colors.border,
   },
-  cardTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  cardTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   cardInfo: { flex: 1, minWidth: 0 },
-  name: { fontSize: 16, fontWeight: '700', color: Colors.text, letterSpacing: -0.2 },
-  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 3 },
-  metaText: { flex: 1, fontSize: 13, fontWeight: '500', color: Colors.textSecondary },
+  name: { fontFamily: Fonts.semiBold, fontSize: 14.5, color: Colors.text, letterSpacing: -0.2 },
+  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 2 },
+  metaText: { fontFamily: Fonts.regular, flex: 1, fontSize: 12, color: Colors.textSecondary, ...TabularNums },
   metaMissing: { color: Colors.textTertiary, fontStyle: 'italic' },
   menuBtn: {
-    width: 44,
-    height: 44,
-    marginRight: -10,
-    borderRadius: 22,
+    width: 34,
+    height: 34,
+    marginRight: -6,
+    borderRadius: Radii.sm,
     alignItems: 'center',
     justifyContent: 'center',
   },
 
   details: {
-    marginTop: 12,
-    paddingTop: 10,
-    borderTopWidth: 1,
+    marginTop: 8,
+    paddingTop: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: Colors.borderLight,
-    gap: 6,
+    gap: 4,
   },
   detailRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
   detailIcon: { marginTop: 2 },
-  detailText: { flex: 1, fontSize: 13, color: Colors.textSecondary, lineHeight: 18 },
+  detailText: { fontFamily: Fonts.regular, flex: 1, fontSize: 12, color: Colors.textSecondary, lineHeight: 16 },
 
-  actions: { flexDirection: 'row', gap: Spacing.sm, marginTop: 14 },
+  actions: { flexDirection: 'row', gap: 6, marginTop: 9 },
   actionBtn: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 5,
-    height: 44,
-    paddingHorizontal: 4,
-    borderRadius: Radii.md,
+    height: 34,
+    paddingHorizontal: 6,
+    borderRadius: Radii.sm,
+    borderWidth: 1,
+    borderColor: Colors.borderLight,
   },
-  actionText: { fontSize: 13, fontWeight: '700', flexShrink: 1 },
+  actionText: { fontFamily: Fonts.semiBold, fontSize: 12, flexShrink: 1 },
 });
 
 export default CustomersScreen;
