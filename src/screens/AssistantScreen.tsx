@@ -8,8 +8,9 @@ import {
   Pressable,
   KeyboardAvoidingView,
   Platform,
-  Linking,
+  ActivityIndicator,
 } from 'react-native';
+import { Linking } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Sparkles, Send, ArrowRight, MessageCircle, Trash2 } from 'lucide-react-native';
 import { Colors, Fonts, Radii, Spacing, TabularNums } from '../theme/colors';
@@ -38,7 +39,17 @@ type ChatMessage = {
   action?: MsgAction;
 };
 
-const isCancelled = (o: any) => String(o.status || '').toLowerCase() === 'cancelled';
+const isExcluded = (o: any) => {
+  const s = String(o?.status || '').toLowerCase();
+  return s === 'cancelled' || s === 'quotation';
+};
+const parseLocalDate = (raw: unknown): Date | null => {
+  if (!raw) return null;
+  const s = String(raw).trim();
+  const literal = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:$|T00:00(?::00(?:\.0+)?)?(?:Z|[+-]00:?00)?$)/);
+  const d = literal ? new Date(Number(literal[1]), Number(literal[2]) - 1, Number(literal[3])) : new Date(s);
+  return isNaN(d.getTime()) ? null : d;
+};
 
 const AssistantScreen = ({ navigation }: any) => {
   const insets = useSafeAreaInsets();
@@ -49,6 +60,10 @@ const AssistantScreen = ({ navigation }: any) => {
   const canMoney = hasPermission(user?.role, Permissions.VIEW_DASHBOARD_STATS);
   const canBills = hasPermission(user?.role, Permissions.VIEW_BILLS_TAB);
   const canAlerts = hasPermission(user?.role, Permissions.VIEW_ALERTS);
+  const canAnalytics = hasPermission(user?.role, Permissions.VIEW_ANALYTICS);
+  const canKitchenPrep = hasPermission(user?.role, Permissions.VIEW_KITCHEN_PREP);
+  const canCustomers = hasPermission(user?.role, Permissions.VIEW_CUSTOMERS);
+  const canOrders = hasPermission(user?.role, Permissions.VIEW_ORDERS_TAB);
 
   const { data: orders = [] } = useGetOrdersQuery();
   const { data: customers = [] } = useGetCustomersQuery();
@@ -83,7 +98,7 @@ const AssistantScreen = ({ navigation }: any) => {
 
   const answerQuery = (raw: string): Omit<ChatMessage, 'id' | 'role'> => {
     const q = raw.toLowerCase();
-    const activeOrders = orders.filter((o: any) => !isCancelled(o));
+    const activeOrders = orders.filter((o: any) => !isExcluded(o));
 
     // 1. Overdue / Pending Bills
     if (q.includes('overdue') || q.includes('unpaid') || q.includes('due') || q.includes('reminder')) {
@@ -91,9 +106,10 @@ const AssistantScreen = ({ navigation }: any) => {
         return { text: 'Billing details are restricted to super admin accounts.' };
       }
       const dueList = (Array.isArray(bills) ? bills : [])
+        .filter((b: any) => String(b?.order?.status || '').toLowerCase() !== 'cancelled')
         .map((b: any) => {
-          const total = Number(b.totalAmount || b.order?.totalAmount || 0);
-          const paid = Number(b.paidAmount || 0);
+          const total = Number(b.totalAmount ?? b.order?.totalAmount ?? 0);
+          const paid = Number(b.paidAmount ?? 0);
           const due = b.remainingAmount != null ? Math.max(0, Number(b.remainingAmount)) : Math.max(0, total - paid);
           return { b, due, name: b.order?.customer?.name || 'Walk-in', phone: b.order?.customer?.phone };
         })
@@ -135,11 +151,11 @@ const AssistantScreen = ({ navigation }: any) => {
       const tmr = new Date();
       tmr.setDate(tmr.getDate() + 1);
       const tmrStr = tmr.toDateString();
-      const tmrOrders = activeOrders.filter((o: any) => o.eventDate && new Date(o.eventDate).toDateString() === tmrStr);
+      const tmrOrders = activeOrders.filter((o: any) => parseLocalDate(o.eventDate)?.toDateString() === tmrStr);
       if (tmrOrders.length === 0) {
         return {
           text: `No active events are scheduled for tomorrow (${formatShortDate(tmr)}).`,
-          action: { label: 'Open Kitchen Prep', onPress: () => navigation.navigate('KitchenPrep') },
+          action: canKitchenPrep ? { label: 'Open Kitchen Prep', onPress: () => navigation.navigate('KitchenPrep') } : undefined,
         };
       }
       const plates = tmrOrders.reduce((s: number, o: any) => s + Number(o.numberOfMembers || 0), 0);
@@ -149,26 +165,26 @@ const AssistantScreen = ({ navigation }: any) => {
         .join('\n');
       return {
         text: `Tomorrow (${formatShortDate(tmr)}): ${tmrOrders.length} ${tmrOrders.length === 1 ? 'event' : 'events'}${plates > 0 ? ` · ${plates} guests` : ''}.\n\n${lines}`,
-        action: { label: 'Open Kitchen Prep', onPress: () => navigation.navigate('KitchenPrep') },
+        action: canKitchenPrep ? { label: 'Open Kitchen Prep', onPress: () => navigation.navigate('KitchenPrep') } : undefined,
       };
     }
 
     // 3. Today's summary
     if (q.includes('today') || q.includes('summary') || q.includes('status')) {
       const todayStr = new Date().toDateString();
-      const todayOrders = activeOrders.filter((o: any) => (o.eventDate || o.createdAt) && new Date(o.eventDate || o.createdAt).toDateString() === todayStr);
+      const todayOrders = activeOrders.filter((o: any) => parseLocalDate(o.eventDate || o.createdAt)?.toDateString() === todayStr);
       const activeCount = activeOrders.filter((o: any) => ['PENDING', 'IN_PROGRESS', 'IN PROGRESS', 'PREPARING'].includes(String(o.status || '').toUpperCase())).length;
       if (!canMoney) {
         return {
           text: `Today: ${todayOrders.length} scheduled events · ${activeCount} active orders in pipeline · ${menuItems.length} live dishes.`,
-          action: { label: 'View Orders', onPress: () => navigation.navigate('Orders', { screen: 'OrdersHome' }) },
+          action: canOrders ? { label: 'View Orders', onPress: () => navigation.navigate('Orders', { screen: 'OrdersHome' }) } : undefined,
         };
       }
       const billed = todayOrders.reduce((s: number, o: any) => s + Number(o.totalAmount || 0), 0);
       const collected = todayOrders.reduce((s: number, o: any) => s + Number(o.advancePaid || 0), 0);
       return {
         text: `Today's snapshot:\n• Events today: ${todayOrders.length}\n• Billed: ${formatINR(billed)}\n• Collected: ${formatINR(collected)}\n• Active pipeline: ${activeCount} orders\n• Clients: ${customers.length} · Dishes: ${menuItems.length}`,
-        action: { label: 'View Analytics', onPress: () => navigation.navigate('Analytics') },
+        action: canAnalytics ? { label: 'View Analytics', onPress: () => navigation.navigate('Analytics') } : undefined,
       };
     }
 
@@ -179,14 +195,14 @@ const AssistantScreen = ({ navigation }: any) => {
       }
       const now = new Date();
       const monthOrders = activeOrders.filter((o: any) => {
-        const d = new Date(o.eventDate || o.createdAt || 0);
-        return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
+        const d = parseLocalDate(o.eventDate || o.createdAt);
+        return !!d && d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
       });
       const total = monthOrders.reduce((s: number, o: any) => s + Number(o.totalAmount || 0), 0);
       const paid = monthOrders.reduce((s: number, o: any) => s + Number(o.advancePaid || 0), 0);
       return {
         text: `Month-to-date (${now.toLocaleDateString('en-IN', { month: 'long' })}):\n• Orders: ${monthOrders.length}\n• Total billed: ${formatINR(total)}\n• Collected: ${formatINR(paid)}\n• Pending: ${formatINR(Math.max(0, total - paid))}`,
-        action: { label: 'Open Analytics', onPress: () => navigation.navigate('Analytics') },
+        action: canAnalytics ? { label: 'Open Analytics', onPress: () => navigation.navigate('Analytics') } : undefined,
       };
     }
 
@@ -208,7 +224,7 @@ const AssistantScreen = ({ navigation }: any) => {
         .join('\n');
       return {
         text: top.length ? `Top clients:\n${lines}` : 'No client history found yet.',
-        action: { label: 'Open Customers', onPress: () => navigation.navigate('Customers') },
+        action: canCustomers ? { label: 'Open Customers', onPress: () => navigation.navigate('Customers') } : undefined,
       };
     }
 
@@ -221,7 +237,7 @@ const AssistantScreen = ({ navigation }: any) => {
       const dinnerEst = guests * 420;
       return {
         text: `Quick indicative quote for ${guests} guests:\n• Classic Tiffin (₹140/pl): ${formatINR(breakfastEst)}\n• Muhurtham Lunch (₹320/pl): ${formatINR(lunchEst)}\n• Reception Dinner (₹420/pl): ${formatINR(dinnerEst)}\n\nUse Cost & Materials for exact raw quantities and profit margins.`,
-        action: { label: 'Open Cost Calculator', onPress: () => navigation.navigate('IngredientCalc') },
+        action: canOrders ? { label: 'Open Cost Calculator', onPress: () => navigation.navigate('IngredientCalc') } : undefined,
       };
     }
 
@@ -229,7 +245,7 @@ const AssistantScreen = ({ navigation }: any) => {
     if (q.includes('poster') || q.includes('greeting') || q.includes('festival') || q.includes('wish')) {
       return {
         text: `You can design and export an HD branded festival poster with your exact SKC lotus crest, proprietor name, and phone numbers in seconds!`,
-        action: { label: 'Open Poster Studio', onPress: () => navigation.navigate('PosterStudio') },
+        action: canOrders ? { label: 'Open Poster Studio', onPress: () => navigation.navigate('PosterStudio') } : undefined,
       };
     }
 
@@ -247,26 +263,26 @@ const AssistantScreen = ({ navigation }: any) => {
     // Default helpful response
     return {
       text: `I can help with:\n• Today's summary & monthly revenue\n• Overdue bills & WhatsApp payment reminders\n• Tomorrow's kitchen prep\n• Top repeat clients\n• Quick quote estimates (e.g., "Quote for 300 guests")\n• Festival posters in Poster Studio`,
-      action: { label: 'Open Poster Studio', onPress: () => navigation.navigate('PosterStudio') },
+      action: canOrders ? { label: 'Open Poster Studio', onPress: () => navigation.navigate('PosterStudio') } : undefined,
     };
   };
 
   const screenAction = (screen?: string): MsgAction | undefined => {
     switch (screen) {
-      case 'Bills': return { label: 'Open Bills', onPress: () => navigation.navigate('Bills') };
-      case 'KitchenPrep': return { label: 'Open Kitchen Prep', onPress: () => navigation.navigate('KitchenPrep') };
-      case 'Analytics': return { label: 'Open Analytics', onPress: () => navigation.navigate('Analytics') };
-      case 'Customers': return { label: 'Open Customers', onPress: () => navigation.navigate('Customers') };
-      case 'IngredientCalc': return { label: 'Open Cost Calculator', onPress: () => navigation.navigate('IngredientCalc') };
-      case 'Alerts': return { label: 'Open Alerts', onPress: () => navigation.navigate('Alerts') };
-      case 'PosterStudio': return { label: 'Open Poster Studio', onPress: () => navigation.navigate('PosterStudio') };
-      case 'Orders': return { label: 'View Orders', onPress: () => navigation.navigate('Orders', { screen: 'OrdersHome' }) };
+      case 'Bills': return canBills ? { label: 'Open Bills', onPress: () => navigation.navigate('Bills') } : undefined;
+      case 'KitchenPrep': return canKitchenPrep ? { label: 'Open Kitchen Prep', onPress: () => navigation.navigate('KitchenPrep') } : undefined;
+      case 'Analytics': return canAnalytics ? { label: 'Open Analytics', onPress: () => navigation.navigate('Analytics') } : undefined;
+      case 'Customers': return canCustomers ? { label: 'Open Customers', onPress: () => navigation.navigate('Customers') } : undefined;
+      case 'IngredientCalc': return canOrders ? { label: 'Open Cost Calculator', onPress: () => navigation.navigate('IngredientCalc') } : undefined;
+      case 'Alerts': return canAlerts ? { label: 'Open Alerts', onPress: () => navigation.navigate('Alerts') } : undefined;
+      case 'PosterStudio': return canOrders ? { label: 'Open Poster Studio', onPress: () => navigation.navigate('PosterStudio') } : undefined;
+      case 'Orders': return canOrders ? { label: 'View Orders', onPress: () => navigation.navigate('Orders', { screen: 'OrdersHome' }) } : undefined;
       default: return undefined;
     }
   };
 
   const buildLiveSummary = () => {
-    const activeOrders = orders.filter((o: any) => !isCancelled(o));
+    const activeOrders = orders.filter((o: any) => !isExcluded(o));
     const lines = [
       `Active orders: ${activeOrders.length}`,
       `Customers: ${customers.length}`,
@@ -394,11 +410,15 @@ const AssistantScreen = ({ navigation }: any) => {
             />
             <Pressable
               onPress={() => send()}
-              style={[styles.sendBtn, !input.trim() && { opacity: 0.45 }]}
-              disabled={!input.trim()}
+              style={[styles.sendBtn, (!input.trim() || asking) && { opacity: 0.45 }]}
+              disabled={!input.trim() || asking}
               accessibilityLabel="Send"
             >
-              <Send size={16} color={Colors.white} strokeWidth={2.2} />
+              {asking ? (
+                <ActivityIndicator size="small" color={Colors.white} />
+              ) : (
+                <Send size={16} color={Colors.white} strokeWidth={2.2} />
+              )}
             </Pressable>
           </View>
         </View>

@@ -191,7 +191,9 @@ const PosterStudioScreen = ({ navigation }: any) => {
       if (res.highlight !== undefined) setHighlight(res.highlight);
       if (res.message) setMessage(res.message);
       if (res.theme && THEMES[res.theme]) setThemeKey(res.theme);
-      if (res.backgroundDataUri) setBgDataUri(res.backgroundDataUri);
+      if (res.backgroundDataUri && /^data:image\/(png|jpe?g|webp|gif);base64,/i.test(res.backgroundDataUri)) {
+        setBgDataUri(res.backgroundDataUri);
+      }
       showToast('AI poster updated with your SKC branding', 'success', { title: 'Generated' });
     } catch (err: any) {
       const status = err?.status;
@@ -373,6 +375,10 @@ const PosterStudioScreen = ({ navigation }: any) => {
       `;
 
       const { uri } = await Print.printToFileAsync({ html, width: 1080, height: 1080 });
+      if (!(await Sharing.isAvailableAsync())) {
+        showToast('Sharing is not available on this device', 'error');
+        return;
+      }
       await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: `${headline} Poster` });
       showToast('Poster ready to share', 'success', { title: 'SKC Poster Studio' });
     } catch (e) {
