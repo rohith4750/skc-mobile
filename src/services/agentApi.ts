@@ -80,6 +80,11 @@ export type ScanAgentResponse = {
   suggestedScreen?: ChatAgentResponse['suggestedScreen'];
 };
 
+export type ReadHandwritingRequest = { imageBase64: string };
+
+/** One line per handwritten line, in English letters. Doubtful words end with "(?)". Empty if nothing was readable. */
+export type ReadHandwritingResponse = { text: string };
+
 export const agentApi = apiSlice.injectEndpoints({
   endpoints: (builder) => ({
     generatePoster: builder.mutation<PosterAgentResponse, PosterAgentRequest>({
@@ -103,7 +108,16 @@ export const agentApi = apiSlice.injectEndpoints({
         body,
       }),
     }),
+    readHandwriting: builder.mutation<ReadHandwritingResponse, ReadHandwritingRequest>({
+      query: (body) => ({
+        url: 'agent/handwriting',
+        method: 'POST',
+        body,
+        // The server gives up within 60s; wait slightly longer so its own message reaches the user.
+        timeout: 65000,
+      }),
+    }),
   }),
 });
 
-export const { useGeneratePosterMutation, useAskAgentMutation, useScanImageMutation } = agentApi;
+export const { useGeneratePosterMutation, useAskAgentMutation, useScanImageMutation, useReadHandwritingMutation } = agentApi;

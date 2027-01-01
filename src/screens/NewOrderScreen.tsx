@@ -42,6 +42,7 @@ import {
 } from 'lucide-react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { Colors, Radii, Shadows, Spacing } from '../theme/colors';
+import { HandwritingCard, useHandwritingScan } from '../components/orders/HandwritingScan';
 import { useToast } from '../components/Toast';
 import { useGetCustomersQuery, useCreateCustomerMutation } from '../services/customerApi';
 import { useGetMenuQuery, useCreateMenuItemMutation } from '../services/menuApi';
@@ -330,6 +331,7 @@ const NewOrderScreen = ({ route, navigation }: any) => {
   const [previousPartialAdvance, setPreviousPartialAdvance] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<'cash' | 'upi' | 'card' | 'bank_transfer' | 'other'>('cash');
   const [paymentNotes, setPaymentNotes] = useState('');
+  const handwriting = useHandwritingScan();
 
   // Accordion section state
   const [expandedSection, setExpandedSection] = useState<'customer' | 'meals' | 'stalls' | 'financials' | null>('customer');
@@ -424,6 +426,7 @@ const NewOrderScreen = ({ route, navigation }: any) => {
     setPreviousPartialAdvance('');
     setPaymentMethod('cash');
     setPaymentNotes('');
+    handwriting.reset();
     setExpandedSection('customer');
     setExpandedMealCards({});
     setExpandedStallCards({});
@@ -665,6 +668,7 @@ const NewOrderScreen = ({ route, navigation }: any) => {
           if (draft.serviceCost) setServiceCost(draft.serviceCost);
           if (draft.waterBottlesCost) setWaterBottlesCost(draft.waterBottlesCost);
           if (draft.paymentNotes) setPaymentNotes(draft.paymentNotes);
+          if (draft.handwrittenText) handwriting.reset(draft.handwrittenText);
           setDraftBanner(true);
         }
       })
@@ -674,7 +678,7 @@ const NewOrderScreen = ({ route, navigation }: any) => {
   // Autosave in-progress draft (debounced)
   useEffect(() => {
     if (isEditing || duplicateFrom) return;
-    const hasContent = Boolean(customerId || eventName.trim() || mealTypes.some((m) => m.selectedMenuItems.length > 0));
+    const hasContent = Boolean(customerId || eventName.trim() || handwriting.text.trim() || mealTypes.some((m) => m.selectedMenuItems.length > 0));
     if (!hasContent) return;
     const t = setTimeout(() => {
       AsyncStorage.setItem(
@@ -690,11 +694,12 @@ const NewOrderScreen = ({ route, navigation }: any) => {
           serviceCost,
           waterBottlesCost,
           paymentNotes,
+          handwrittenText: handwriting.text,
         })
       ).catch(() => {});
     }, 600);
     return () => clearTimeout(t);
-  }, [isEditing, duplicateFrom, customerId, eventName, orderType, mealTypes, stalls, discount, transportCost, serviceCost, waterBottlesCost, paymentNotes]);
+  }, [isEditing, duplicateFrom, customerId, eventName, orderType, mealTypes, stalls, discount, transportCost, serviceCost, waterBottlesCost, paymentNotes, handwriting.text]);
 
   const discardDraft = async () => {
     await AsyncStorage.removeItem(DRAFT_KEY).catch(() => {});
@@ -1178,6 +1183,16 @@ const NewOrderScreen = ({ route, navigation }: any) => {
     }
   };
 
+  /** Keeps the handwritten note with the order: the internal note is saved on the order itself. */
+  const addHandwritingToNote = (text: string) => {
+    if (paymentNotes.includes(text)) {
+      showToast('Already in the internal note', 'info');
+      return;
+    }
+    setPaymentNotes(paymentNotes.trim() ? `${paymentNotes.trim()}\n\n${text}` : text);
+    showToast('Added to the internal note in the Payment step', 'success');
+  };
+
   const handleSubmit = async () => {
     if (!customerId) {
       Alert.alert('Validation Error', 'Please select a customer.');
@@ -1573,6 +1588,8 @@ const NewOrderScreen = ({ route, navigation }: any) => {
           )}
         </>
       )}
+
+      <HandwritingCard scan={handwriting} onAddToNote={addHandwritingToNote} />
 
       <Text style={[styles.sectionTitle, { marginTop: 24 }]}>Event</Text>
       <Field

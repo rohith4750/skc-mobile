@@ -274,7 +274,7 @@ const MoreScreen = ({ navigation }: any) => {
           <Text style={styles.logoutText}>Sign out</Text>
         </Pressable>
 
-        <Text style={styles.version}>Srivatsasa & Koundinya Caterers · Executive Suite · v1.0.1</Text>
+        <Text style={styles.version}>Srivatsasa & Koundinya Caterers · Executive Suite · v1.0.6</Text>
       </ScrollView>
 
       <ConfirmSheet
