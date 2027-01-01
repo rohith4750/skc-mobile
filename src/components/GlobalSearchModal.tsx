@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, StyleSheet, Pressable } from 'react-native';
 import {
   ChevronRight,
@@ -62,11 +62,11 @@ const QUICK_MODULES = [
   { label: 'App users', hint: 'Roles & login PINs', icon: UserCog, permission: Permissions.MANAGE_USERS, nav: (n: any) => n.navigate('MoreStack', { screen: 'Users' }) },
   { label: 'Alerts', hint: 'Payments & low stock', icon: Bell, permission: Permissions.VIEW_ALERTS, nav: (n: any) => n.navigate('MoreStack', { screen: 'Alerts' }) },
   { label: 'Menu packages', hint: 'Rate cards & PDF brochures', icon: Layers, permission: Permissions.MANAGE_MENU_STOCK, nav: (n: any) => n.navigate('MoreStack', { screen: 'Packages' }) },
-  { label: 'Cost & materials', hint: 'Ingredient & margin calculator', icon: Calculator, permission: Permissions.VIEW_ORDERS_TAB, nav: (n: any) => n.navigate('MoreStack', { screen: 'IngredientCalc' }) },
-  { label: 'Vessel tracker', hint: 'Equipment & return log', icon: Box, permission: Permissions.VIEW_ORDERS_TAB, nav: (n: any) => n.navigate('MoreStack', { screen: 'Vessels' }) },
-  { label: 'Client feedback', hint: 'Ratings & referrals', icon: MessageSquareText, permission: Permissions.VIEW_ORDERS_TAB, nav: (n: any) => n.navigate('MoreStack', { screen: 'Feedback' }) },
-  { label: 'SKC assistant', hint: 'Ask about dues, prep & quotes', icon: Sparkles, permission: Permissions.VIEW_ORDERS_TAB, nav: (n: any) => n.navigate('MoreStack', { screen: 'Assistant' }) },
-  { label: 'Poster studio', hint: 'Festival greetings & HD posters', icon: Palette, permission: Permissions.VIEW_ORDERS_TAB, nav: (n: any) => n.navigate('MoreStack', { screen: 'PosterStudio' }) },
+  { label: 'Cost & materials', hint: 'Ingredient & margin calculator', icon: Calculator, permission: Permissions.VIEW_FINANCIALS, nav: (n: any) => n.navigate('MoreStack', { screen: 'IngredientCalc' }) },
+  { label: 'Vessel tracker', hint: 'Equipment & return log', icon: Box, permission: Permissions.MANAGE_ORDERS, nav: (n: any) => n.navigate('MoreStack', { screen: 'Vessels' }) },
+  { label: 'Client feedback', hint: 'Ratings & referrals', icon: MessageSquareText, permission: Permissions.MANAGE_ORDERS, nav: (n: any) => n.navigate('MoreStack', { screen: 'Feedback' }) },
+  { label: 'SKC assistant', hint: 'Ask about dues, prep & quotes', icon: Sparkles, permission: Permissions.VIEW_FINANCIALS, nav: (n: any) => n.navigate('MoreStack', { screen: 'Assistant' }) },
+  { label: 'Poster studio', hint: 'Festival greetings & HD posters', icon: Palette, permission: Permissions.VIEW_FINANCIALS, nav: (n: any) => n.navigate('MoreStack', { screen: 'PosterStudio' }) },
 ];
 
 export const GlobalSearchModal = ({
@@ -83,8 +83,13 @@ export const GlobalSearchModal = ({
 
   const canOrders = hasPermission(userRole, Permissions.VIEW_ORDERS_TAB);
   const canMoney = hasPermission(userRole, Permissions.VIEW_DASHBOARD_STATS);
-  const canCustomers = hasPermission(userRole, Permissions.MANAGE_CUSTOMERS);
+  const canCustomers = hasPermission(userRole, Permissions.VIEW_CUSTOMERS);
   const canMenu = hasPermission(userRole, Permissions.MANAGE_MENU_STOCK);
+  const navTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => () => {
+    if (navTimerRef.current) clearTimeout(navTimerRef.current);
+  }, []);
 
   const matchedModules = useMemo(() => {
     const allowed = QUICK_MODULES.filter((m) => hasPermission(userRole, m.permission));
@@ -122,7 +127,9 @@ export const GlobalSearchModal = ({
   const run = (fn: () => void) => {
     setQuery('');
     onClose();
-    setTimeout(fn, 80);
+    if (navTimerRef.current) clearTimeout(navTimerRef.current);
+    // Wait for AppSheet exit animation (~180ms) before navigating so the Modal doesn't drop touches.
+    navTimerRef.current = setTimeout(fn, 220);
   };
 
   const hasAny = matchedModules.length > 0 || matchedOrders.length > 0 || matchedCustomers.length > 0 || matchedDishes.length > 0;

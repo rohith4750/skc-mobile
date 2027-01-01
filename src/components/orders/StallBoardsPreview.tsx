@@ -34,15 +34,25 @@ export const StallBoardsPreview = ({ visible, order, onClose }: { visible: boole
   const [logo, setLogo] = useState<string | null>(null);
   const [sharing, setSharing] = useState(false);
 
-  // Fresh list every time the screen is opened.
+  // Fresh list only when opening (not on background order refetches while editing).
+  const wasVisibleRef = useRef(false);
   useEffect(() => {
-    if (!visible) return;
-    setRows(getStallItemNames(order).map((name) => ({ id: nextId.current++, name, selected: true })));
-    setTab('edit');
-    getStallBoardLogoDataUri().then(setLogo);
+    if (visible && !wasVisibleRef.current) {
+      setRows(getStallItemNames(order).map((name) => ({ id: nextId.current++, name, selected: true })));
+      setTab('edit');
+      getStallBoardLogoDataUri().then(setLogo);
+    }
+    wasVisibleRef.current = visible;
   }, [visible, order]);
 
-  const chosen = useMemo(() => rows.filter((r) => r.selected && r.name.trim()).map((r) => r.name.trim()), [rows]);
+  const englishOnly = (raw: string) =>
+    raw
+      .replace(/[^\u0020-\u007E\u00A0-\u024F]/g, '')
+      .replace(/\(\s*\)/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+  const chosen = useMemo(() => rows.filter((r) => r.selected && englishOnly(r.name)).map((r) => englishOnly(r.name)), [rows]);
   const allSelected = rows.length > 0 && rows.every((r) => r.selected);
   const P = PAPERS[paper];
   const pages = Math.ceil(chosen.length / P.perPage);
@@ -64,8 +74,8 @@ export const StallBoardsPreview = ({ visible, order, onClose }: { visible: boole
   };
 
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      <KeyboardAvoidingView style={[styles.screen, { paddingTop: insets.top }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <Modal visible={visible} animationType="slide" statusBarTranslucent onRequestClose={onClose}>
+      <KeyboardAvoidingView style={[styles.screen, { paddingTop: insets.top, paddingBottom: insets.bottom }]} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <View style={styles.header}>
           <Pressable onPress={onClose} hitSlop={10} accessibilityLabel="Close" style={styles.iconBtn}>
             <X size={22} color={Colors.text} />
@@ -158,7 +168,13 @@ export const StallBoardsPreview = ({ visible, order, onClose }: { visible: boole
             <Text style={styles.hint}>Select at least one board to preview.</Text>
           </View>
         ) : html ? (
-          <WebView originWhitelist={['*']} source={{ html }} style={{ flex: 1, backgroundColor: '#e9e4da' }} />
+          <WebView
+            originWhitelist={['*']}
+            javaScriptEnabled={false}
+            scalesPageToFit
+            source={{ html }}
+            style={{ flex: 1, backgroundColor: '#e9e4da' }}
+          />
         ) : (
           <View style={styles.center}>
             <ActivityIndicator color={Colors.primary} />
@@ -177,7 +193,7 @@ const styles = StyleSheet.create({
   sub: { fontSize: 12, color: Colors.textSecondary, marginTop: 2 },
   shareBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: Colors.primary, paddingHorizontal: 14, height: 38, borderRadius: 19 },
   shareText: { color: '#fff', fontWeight: '700', fontSize: 13 },
-  paperRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingBottom: 10 },
+  paperRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8, paddingHorizontal: 16, paddingBottom: 10 },
   label: { fontSize: 13, fontWeight: '600', color: Colors.textSecondary, marginRight: 2 },
   chip: { paddingHorizontal: 14, height: 34, borderRadius: 17, borderWidth: 1, borderColor: Colors.border, alignItems: 'center', justifyContent: 'center' },
   chipOn: { backgroundColor: Colors.primary, borderColor: Colors.primary },

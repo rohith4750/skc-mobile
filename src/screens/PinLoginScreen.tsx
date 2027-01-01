@@ -7,6 +7,7 @@ import {
   Animated,
   Image,
   ActivityIndicator,
+  ScrollView,
   useWindowDimensions,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
@@ -129,6 +130,12 @@ const PinLoginScreen = () => {
       />
       <View pointerEvents="none" style={styles.topCornerAccent} />
 
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={{ flexGrow: 1, justifyContent: 'space-between' }}
+        showsVerticalScrollIndicator={false}
+        bounces={false}
+      >
       {/* Upper Ivory Crest Section */}
       <Animated.View
         style={[
@@ -222,7 +229,9 @@ const PinLoginScreen = () => {
                   {key === 'back' ? (
                     <Delete size={Math.round(keySize * 0.36)} color="#F3DFB0" strokeWidth={1.9} />
                   ) : (
-                    <Text style={[styles.keyText, { fontSize: Math.round(keySize * 0.38) }]}>{key}</Text>
+                    <Text style={[styles.keyText, { fontSize: Math.round(keySize * 0.38) }]} maxFontSizeMultiplier={1.2}>
+                      {key}
+                    </Text>
                   )}
                 </Pressable>
               )
@@ -236,6 +245,7 @@ const PinLoginScreen = () => {
           </View>
         </LinearGradient>
       </Animated.View>
+      </ScrollView>
     </LinearGradient>
   );
 };

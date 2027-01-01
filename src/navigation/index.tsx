@@ -130,13 +130,17 @@ const MoreStack = () => {
       {can(Permissions.MANAGE_INVENTORY) && <Stack.Screen name="Materials" component={MaterialsScreen} />}
       {can(Permissions.MANAGE_EXPENSES) && <Stack.Screen name="Expenses" component={ExpensesScreen} />}
       {can(Permissions.MANAGE_WORKFORCE) && <Stack.Screen name="Supervisors" component={SupervisorsScreen} />}
-      {can(Permissions.VIEW_ORDERS_TAB) && (
+      {can(Permissions.VIEW_FINANCIALS) && (
         <>
-          <Stack.Screen name="Vessels" component={VesselsScreen} />
-          <Stack.Screen name="Feedback" component={FeedbackScreen} />
           <Stack.Screen name="IngredientCalc" component={IngredientCalcScreen} />
           <Stack.Screen name="PosterStudio" component={PosterStudioScreen} />
           <Stack.Screen name="Assistant" component={AssistantScreen} />
+        </>
+      )}
+      {can(Permissions.MANAGE_ORDERS) && (
+        <>
+          <Stack.Screen name="Vessels" component={VesselsScreen} />
+          <Stack.Screen name="Feedback" component={FeedbackScreen} />
         </>
       )}
 

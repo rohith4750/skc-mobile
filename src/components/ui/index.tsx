@@ -12,6 +12,7 @@ import {
   PanResponder,
   KeyboardAvoidingView,
   Platform,
+  useWindowDimensions,
   ViewStyle,
   StyleProp,
   TextInputProps,
@@ -39,7 +40,14 @@ export const formatINRCompact = (value: number | string | undefined | null) => {
 
 export const formatShortDate = (value?: string | Date | null) => {
   if (!value) return '—';
-  const d = new Date(value);
+  let d: Date;
+  if (value instanceof Date) {
+    d = value;
+  } else {
+    const s = String(value).trim();
+    const literal = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:$|T00:00(?::00(?:\.0+)?)?(?:Z|[+-]00:?00)?$)/);
+    d = literal ? new Date(Number(literal[1]), Number(literal[2]) - 1, Number(literal[3])) : new Date(s);
+  }
   if (isNaN(d.getTime())) return '—';
   return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
 };
@@ -333,28 +341,43 @@ export const AppSheet = ({
   scrollable?: boolean;
 }) => {
   const insets = useSafeAreaInsets();
+  const { height: windowH } = useWindowDimensions();
+  const sheetMaxBody = Math.min(maxBodyHeight, Math.max(200, Math.round(windowH * 0.62)));
+  const offscreenY = Math.max(560, windowH);
   const [mounted, setMounted] = useState(visible);
+  const mountedRef = useRef(visible);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const backdropOpacity = useRef(new Animated.Value(0)).current;
-  const translateY = useRef(new Animated.Value(560)).current;
+  const translateY = useRef(new Animated.Value(offscreenY)).current;
 
   useEffect(() => {
     if (visible) {
+      mountedRef.current = true;
       setMounted(true);
+      backdropOpacity.stopAnimation();
+      translateY.stopAnimation();
       backdropOpacity.setValue(0);
-      translateY.setValue(560);
+      translateY.setValue(offscreenY);
       Animated.parallel([
         Animated.timing(backdropOpacity, { toValue: 1, duration: 200, useNativeDriver: true }),
         Animated.timing(translateY, { toValue: 0, duration: 220, useNativeDriver: true }),
       ]).start();
-    } else if (mounted) {
+    } else if (mountedRef.current) {
+      backdropOpacity.stopAnimation();
+      translateY.stopAnimation();
       Animated.parallel([
         Animated.timing(backdropOpacity, { toValue: 0, duration: 160, useNativeDriver: true }),
-        Animated.timing(translateY, { toValue: 560, duration: 180, useNativeDriver: true }),
-      ]).start(({ finished }) => {
-        if (finished) setMounted(false);
+        Animated.timing(translateY, { toValue: offscreenY, duration: 180, useNativeDriver: true }),
+      ]).start(() => {
+        // Always unmount on close completion/interruption so the transparent Modal can never freeze touches.
+        if (!visible) {
+          mountedRef.current = false;
+          setMounted(false);
+        }
       });
     }
-  }, [visible, mounted, backdropOpacity, translateY]);
+  }, [visible, offscreenY, backdropOpacity, translateY]);
 
   const pan = useRef(
     PanResponder.create({
@@ -364,7 +387,7 @@ export const AppSheet = ({
       },
       onPanResponderRelease: (_, g) => {
         if (g.dy > 90 || g.vy > 0.85) {
-          onClose();
+          onCloseRef.current();
         } else {
           Animated.spring(translateY, { toValue: 0, speed: 18, bounciness: 3, useNativeDriver: true }).start();
         }
@@ -404,7 +427,7 @@ export const AppSheet = ({
         </View>
         {scrollable ? (
           <ScrollView
-            style={{ maxHeight: maxBodyHeight }}
+            style={{ maxHeight: sheetMaxBody }}
             contentContainerStyle={{ paddingBottom: 8 }}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
@@ -412,7 +435,7 @@ export const AppSheet = ({
             {children}
           </ScrollView>
         ) : (
-          <View style={{ maxHeight: maxBodyHeight }}>{children}</View>
+          <View style={{ maxHeight: sheetMaxBody }}>{children}</View>
         )}
         {footer && <View style={{ paddingTop: 10 }}>{footer}</View>}
       </Animated.View>
@@ -459,7 +482,9 @@ export const ConfirmSheet = ({
 }) => (
   <AppSheet
     visible={visible}
-    onClose={onClose}
+    onClose={() => {
+      if (!loading) onClose();
+    }}
     title={title}
     avoidKeyboard={false}
     scrollable={false}
@@ -884,7 +909,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     paddingHorizontal: 11,
-    height: 32,
+    paddingVertical: 5,
+    minHeight: 32,
     borderRadius: Radii.sm,
     backgroundColor: Colors.surface,
     borderWidth: 1,
@@ -951,7 +977,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   button: {
-    height: 52,
+    minHeight: 52,
+    paddingVertical: 10,
     borderRadius: Radii.lg,
     borderWidth: 1,
     flexDirection: 'row',

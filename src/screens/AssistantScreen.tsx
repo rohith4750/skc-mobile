@@ -143,9 +143,9 @@ const AssistantScreen = ({ navigation }: any) => {
   const canLogHallExpense = hasPermission(user?.role, Permissions.LOG_HALL_EXPENSE);
   const canCreateOrder = hasPermission(user?.role, Permissions.CREATE_ORDER);
 
-  const { data: orders = [] } = useGetOrdersQuery();
+  const { data: orders = [] } = useGetOrdersQuery(undefined, { skip: !canOrders && !canMoney });
   const { data: customers = [] } = useGetCustomersQuery(undefined, { skip: !canCustomers });
-  const { data: menuItems = [] } = useGetMenuQuery();
+  const { data: menuItems = [] } = useGetMenuQuery(undefined, { skip: !canMenu && !canOrders });
   const { data: bills = [] } = useGetBillsQuery(undefined, { skip: !canBills });
   const { data: expenses = [] } = useGetExpensesQuery(undefined, { skip: !canExpenses });
   const { data: materials = [] } = useGetMaterialsQuery(undefined, { skip: !canInventory });
@@ -557,7 +557,7 @@ const AssistantScreen = ({ navigation }: any) => {
         if (matches.length === 0) return { text: `No dish matching "${term}" found on your menu.` };
         const lines = matches
           .slice(0, 6)
-          .map((m: any, i: number) => `${i + 1}. ${m.name}${m.price ? ` — ${formatINR(Number(m.price))}` : ''}${!m.isActive ? ' (hidden)' : ''}`)
+          .map((m: any, i: number) => `${i + 1}. ${m.name}${canMoney && m.price ? ` — ${formatINR(Number(m.price))}` : ''}${!m.isActive ? ' (hidden)' : ''}`)
           .join('\n');
         return {
           text: `Found ${matches.length} menu ${matches.length === 1 ? 'match' : 'matches'}:\n${lines}`,
@@ -629,6 +629,9 @@ const AssistantScreen = ({ navigation }: any) => {
 
     // 14. Quote / estimate for N guests
     if (q.includes('quote') || q.includes('estimate') || q.includes('guest') || q.includes('plate')) {
+      if (!canMoney) {
+        return { text: 'Pricing estimates are restricted to admin / super admin accounts.' };
+      }
       const match = q.match(/\d+/);
       const guests = match ? Math.max(20, parseInt(match[0], 10)) : 250;
       const breakfastEst = guests * 140;
@@ -786,14 +789,23 @@ const AssistantScreen = ({ navigation }: any) => {
     }
   };
 
+  const [savedMenuIndices, setSavedMenuIndices] = useState<Record<string, number[]>>({});
+
   const saveMenuDraft = async (msgId: string, dishes: ScannedMenuDish[]) => {
     if (savedDrafts[msgId] || savingDraftId || !canMenu) return;
+    const alreadyAdded = new Set(savedMenuIndices[msgId] || []);
     setSavingDraftId(msgId);
-    let added = 0;
+    let addedNow = 0;
+    const newlyAdded: number[] = [];
     try {
-      for (const dish of dishes) {
+      for (let i = 0; i < dishes.length; i++) {
+        if (alreadyAdded.has(i)) continue;
+        const dish = dishes[i];
         const name = String(dish?.name || '').trim();
-        if (!name) continue;
+        if (!name) {
+          newlyAdded.push(i);
+          continue;
+        }
         await createMenuItem({
           name,
           nameTelugu: dish.nameTelugu?.trim() || '',
@@ -803,12 +815,17 @@ const AssistantScreen = ({ navigation }: any) => {
           description: dish.description || '',
           isActive: true,
         }).unwrap();
-        added += 1;
+        newlyAdded.push(i);
+        addedNow += 1;
       }
+      setSavedMenuIndices((p) => ({ ...p, [msgId]: [...(p[msgId] || []), ...newlyAdded] }));
       setSavedDrafts((p) => ({ ...p, [msgId]: true }));
-      showToast(`Added ${added} ${added === 1 ? 'dish' : 'dishes'} to menu!`, 'success');
+      showToast(`Added ${addedNow} ${addedNow === 1 ? 'dish' : 'dishes'} to menu!`, 'success');
     } catch (err: any) {
-      showToast(err?.data?.error || `Added ${added} dishes before an error occurred`, 'error');
+      if (newlyAdded.length > 0) {
+        setSavedMenuIndices((p) => ({ ...p, [msgId]: [...(p[msgId] || []), ...newlyAdded] }));
+      }
+      showToast(err?.data?.error || `Added ${addedNow} dishes; retry will continue from the next one`, 'error');
     } finally {
       setSavingDraftId(null);
     }
@@ -967,7 +984,7 @@ const AssistantScreen = ({ navigation }: any) => {
                       <View style={styles.draftHead}>
                         <Receipt size={14} color={Colors.primary} strokeWidth={2.2} />
                         <Text style={styles.draftTitle}>Receipt Draft</Text>
-                        <Text style={styles.draftAmount}>{formatINR(Number(m.expenseDraft.amount || 0))}</Text>
+                        {canMoney && <Text style={styles.draftAmount}>{formatINR(Number(m.expenseDraft.amount || 0))}</Text>}
                       </View>
                       {!!m.expenseDraft.vendor && <Text style={styles.draftMeta}>Vendor: {m.expenseDraft.vendor}</Text>}
                       {!!m.expenseDraft.category && <Text style={styles.draftMeta}>Category: {m.expenseDraft.category}</Text>}
@@ -1034,7 +1051,7 @@ const AssistantScreen = ({ navigation }: any) => {
                       </View>
                       {m.menuDraft.slice(0, 8).map((d, idx) => (
                         <Text key={idx} style={styles.draftMeta} numberOfLines={1}>
-                          • {d.name}{d.price != null ? ` — ${formatINR(Number(d.price))}` : ''}
+                          • {d.name}{canMoney && d.price != null ? ` — ${formatINR(Number(d.price))}` : ''}
                         </Text>
                       ))}
                       {m.menuDraft.length > 8 && (
@@ -1239,13 +1256,15 @@ const styles = StyleSheet.create({
   input: {
     fontFamily: Fonts.regular,
     flex: 1,
-    height: 42,
+    minHeight: 42,
+    maxHeight: 96,
     borderRadius: Radii.md,
     borderWidth: 1,
     borderColor: Colors.border,
     backgroundColor: Colors.surface,
-    paddingHorizontal: 13,
-    fontSize: 14,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+    fontSize: 13.5,
     color: Colors.text,
   },
   sendBtn: {

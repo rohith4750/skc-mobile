@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, Pressable, Alert, Linking, Image, ActivityIndicator } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useDispatch } from 'react-redux';
 import {
@@ -49,6 +50,11 @@ const MoreScreen = ({ navigation }: any) => {
   const { showToast } = useToast();
   const [syncing, setSyncing] = useState(false);
   const [signOutOpen, setSignOutOpen] = useState(false);
+  const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => () => {
+    if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+  }, []);
 
   const handleSync = () => {
     if (syncing) return;
@@ -59,9 +65,9 @@ const MoreScreen = ({ navigation }: any) => {
         'Analytics', 'Event', 'KitchenPrep', 'Enquiry', 'Quotation', 'WorkforcePayment', 'User', 'Alert',
       ])
     );
-    setTimeout(() => {
+    syncTimerRef.current = setTimeout(() => {
       setSyncing(false);
-      showToast('Data synced & cache refreshed!', 'success');
+      showToast('Refresh triggered for all modules', 'info', { title: 'Syncing' });
     }, 450);
   };
 
@@ -71,8 +77,8 @@ const MoreScreen = ({ navigation }: any) => {
     {
       title: 'SKC Agents & Studio',
       modules: [
-        { id: 'Assistant', label: 'SKC assistant', subtitle: 'Ask about revenue, dues, prep & quotes', icon: Sparkles, primary: true, onPress: go('Assistant'), permission: Permissions.VIEW_ORDERS_TAB },
-        { id: 'PosterStudio', label: 'Poster studio', subtitle: 'Branded festival greetings & HD flyers', icon: Palette, onPress: go('PosterStudio'), permission: Permissions.VIEW_ORDERS_TAB },
+        { id: 'Assistant', label: 'SKC assistant', subtitle: 'Ask about revenue, dues, prep & quotes', icon: Sparkles, primary: true, onPress: go('Assistant'), permission: Permissions.VIEW_FINANCIALS },
+        { id: 'PosterStudio', label: 'Poster studio', subtitle: 'Branded festival greetings & HD flyers', icon: Palette, onPress: go('PosterStudio'), permission: Permissions.VIEW_FINANCIALS },
       ],
     },
     {
@@ -108,9 +114,9 @@ const MoreScreen = ({ navigation }: any) => {
       title: 'Growth & Quality',
       modules: [
         { id: 'Packages', label: 'Menu packages', subtitle: 'Reusable rate cards & PDF brochures', icon: Layers, onPress: go('Packages'), permission: Permissions.MANAGE_MENU_STOCK },
-        { id: 'IngredientCalc', label: 'Cost & materials', subtitle: 'Shopping qty & margin quote guide', icon: Calculator, onPress: go('IngredientCalc'), permission: Permissions.VIEW_ORDERS_TAB },
-        { id: 'Vessels', label: 'Vessel tracker', subtitle: 'Track handis, cylinders & returns', icon: Box, onPress: go('Vessels'), permission: Permissions.VIEW_ORDERS_TAB },
-        { id: 'Feedback', label: 'Client feedback', subtitle: 'Ratings, kitchen notes & referrals', icon: MessageSquareText, onPress: go('Feedback'), permission: Permissions.VIEW_ORDERS_TAB },
+        { id: 'IngredientCalc', label: 'Cost & materials', subtitle: 'Shopping qty & margin quote guide', icon: Calculator, onPress: go('IngredientCalc'), permission: Permissions.VIEW_FINANCIALS },
+        { id: 'Vessels', label: 'Vessel tracker', subtitle: 'Track handis, cylinders & returns', icon: Box, onPress: go('Vessels'), permission: Permissions.MANAGE_ORDERS },
+        { id: 'Feedback', label: 'Client feedback', subtitle: 'Ratings, kitchen notes & referrals', icon: MessageSquareText, onPress: go('Feedback'), permission: Permissions.MANAGE_ORDERS },
       ],
     },
     {
@@ -157,8 +163,8 @@ const MoreScreen = ({ navigation }: any) => {
           'Srivatsasa & Koundinya Caterers Support',
           'Phone: 9866525102\nEmail: pujyasri1989cya@gmail.com',
           [
-            { text: 'Call', onPress: () => Linking.openURL('tel:9866525102') },
-            { text: 'Email', onPress: () => Linking.openURL('mailto:pujyasri1989cya@gmail.com') },
+            { text: 'Call', onPress: () => Linking.openURL('tel:9866525102').catch(() => showToast('Could not open dialer', 'error')) },
+            { text: 'Email', onPress: () => Linking.openURL('mailto:pujyasri1989cya@gmail.com').catch(() => showToast('Could not open email app', 'error')) },
             { text: 'Close', style: 'cancel' },
           ]
         ),
@@ -169,6 +175,7 @@ const MoreScreen = ({ navigation }: any) => {
 
   return (
     <View style={styles.container}>
+      <StatusBar style="light" />
       {/* Clean Corporate Profile Header */}
       <View style={[styles.header, { paddingTop: insets.top + 14 }]}>
         <View style={styles.profileRow}>
@@ -267,7 +274,7 @@ const MoreScreen = ({ navigation }: any) => {
           <Text style={styles.logoutText}>Sign out</Text>
         </Pressable>
 
-        <Text style={styles.version}>Srivatsasa & Koundinya Caterers · Executive Suite · v1.0.0</Text>
+        <Text style={styles.version}>Srivatsasa & Koundinya Caterers · Executive Suite · v1.0.1</Text>
       </ScrollView>
 
       <ConfirmSheet

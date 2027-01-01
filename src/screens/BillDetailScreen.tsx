@@ -10,6 +10,7 @@ import {
   Linking,
   LayoutAnimation,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
   AlertTriangle,
@@ -104,6 +105,7 @@ const normalizeBillStatus = (raw?: string) => {
 /* ------------------------------------------------------------------ */
 
 const BillDetailScreen = ({ route, navigation }: any) => {
+  const insets = useSafeAreaInsets();
   const { showToast } = useToast();
 
   const initialBill = route.params?.bill;
@@ -149,7 +151,7 @@ const BillDetailScreen = ({ route, navigation }: any) => {
 
   /* ---------------- Derived financials ---------------- */
 
-  const total = num(bill?.totalAmount || order?.totalAmount);
+  const total = num(bill?.totalAmount ?? order?.totalAmount);
   const paid = num(bill?.paidAmount ?? order?.advancePaid);
   const due =
     bill?.remainingAmount != null
@@ -158,7 +160,15 @@ const BillDetailScreen = ({ route, navigation }: any) => {
       ? Math.max(0, num(bill.dueAmount))
       : Math.max(0, total - paid);
   const pct = total > 0 ? Math.min(1, paid / total) : 0;
-  const status = due === 0 && total > 0 ? 'PAID' : normalizeBillStatus(bill?.status);
+  // Derive status from actual remaining balance first so a stale backend PAID flag never contradicts overdue dues.
+  const status =
+    total > 0 && due === 0
+      ? 'PAID'
+      : due > 0 && paid > 0
+      ? 'PARTIAL'
+      : due > 0
+      ? 'UNPAID'
+      : normalizeBillStatus(bill?.status);
 
   const customer = order?.customer;
   const customerName = customer?.name || 'Walk-in customer';
@@ -246,7 +256,13 @@ const BillDetailScreen = ({ route, navigation }: any) => {
     if (!Array.isArray(history)) return [];
     return history
       .filter((p: any) => num(p?.amount) > 0)
-      .sort((a: any, b: any) => new Date(b?.date || 0).getTime() - new Date(a?.date || 0).getTime());
+      .sort((a: any, b: any) => {
+        const ta = new Date(a?.date || 0).getTime();
+        const tb = new Date(b?.date || 0).getTime();
+        const na = isNaN(ta) ? 0 : ta;
+        const nb = isNaN(tb) ? 0 : tb;
+        return nb - na;
+      });
   }, [bill?.paymentHistory, order?.bill?.paymentHistory]);
 
   const totalItemCount = Array.isArray(order?.items) ? order.items.length : 0;
@@ -265,7 +281,8 @@ const BillDetailScreen = ({ route, navigation }: any) => {
       showToast('No phone number for this customer', 'error');
       return;
     }
-    const intl = digits.length === 10 ? `91${digits}` : digits;
+    const stripped = digits.length === 11 && digits.startsWith('0') ? digits.slice(1) : digits;
+    const intl = stripped.length === 10 ? `91${stripped}` : stripped;
     const message = [
       `Namaste ${customerName} garu,`,
       '',
@@ -754,7 +771,7 @@ const BillDetailScreen = ({ route, navigation }: any) => {
       </ScrollView>
 
       {/* ---------- Sticky Action Bar ---------- */}
-      <View style={styles.actionBar}>
+      <View style={[styles.actionBar, { paddingBottom: Math.max(insets.bottom, 12) }]}>
         <Button
           title="Share PDF"
           icon={Download}

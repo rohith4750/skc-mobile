@@ -173,6 +173,7 @@ const HomeScreen = ({ navigation }: any) => {
   const canCreateOrder = hasPermission(user?.role, Permissions.CREATE_ORDER);
   const canViewCustomers = hasPermission(user?.role, Permissions.VIEW_CUSTOMERS);
   const canViewMenu = hasPermission(user?.role, Permissions.MANAGE_MENU_STOCK);
+  const canViewAnalytics = hasPermission(user?.role, Permissions.VIEW_ANALYTICS);
   const canViewAlerts = hasPermission(user?.role, Permissions.VIEW_ALERTS);
   const canViewCalendar = hasPermission(user?.role, Permissions.VIEW_EVENT_CALENDAR);
 
@@ -194,17 +195,22 @@ const HomeScreen = ({ navigation }: any) => {
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      await Promise.all([
-        canSeeMoney || canViewOrders ? refetchDashboard() : Promise.resolve(),
-        canViewOrders || canSeeMoney ? refetchOrders() : Promise.resolve(),
-        canViewCustomers ? refetchCustomers() : Promise.resolve(),
-        canViewMenu ? refetchMenu() : Promise.resolve(),
-        canViewAlerts ? refetchAlerts() : Promise.resolve(),
+      const results = await Promise.all([
+        canSeeMoney || canViewOrders ? refetchDashboard() : Promise.resolve(null),
+        canViewOrders || canSeeMoney ? refetchOrders() : Promise.resolve(null),
+        canViewCustomers ? refetchCustomers() : Promise.resolve(null),
+        canViewMenu ? refetchMenu() : Promise.resolve(null),
+        canViewAlerts ? refetchAlerts() : Promise.resolve(null),
       ]);
-      showToast('Latest orders, revenue & alerts synced', 'info', {
-        title: 'Dashboard updated',
-        duration: 2400,
-      });
+      const anyError = results.some((r: any) => r && r.isError);
+      if (anyError) {
+        showToast('Some dashboard data could not refresh', 'warning', { title: 'Offline / Error' });
+      } else {
+        showToast('Latest orders, revenue & alerts synced', 'info', {
+          title: 'Dashboard updated',
+          duration: 2400,
+        });
+      }
     } finally {
       setRefreshing(false);
     }
@@ -287,10 +293,14 @@ const HomeScreen = ({ navigation }: any) => {
     start.setHours(0, 0, 0, 0);
     return activeOrders
       .filter((o: any) => {
-        const d = o.eventDate ? new Date(o.eventDate) : null;
-        return d && !isNaN(d.getTime()) && d >= start;
+        const d = o.eventDate ? orderDate({ eventDate: o.eventDate }) : null;
+        return d && d >= start;
       })
-      .sort((a: any, b: any) => new Date(a.eventDate).getTime() - new Date(b.eventDate).getTime())
+      .sort((a: any, b: any) => {
+        const ta = orderDate({ eventDate: a.eventDate })?.getTime() || 0;
+        const tb = orderDate({ eventDate: b.eventDate })?.getTime() || 0;
+        return ta - tb;
+      })
       .slice(0, 8);
   }, [activeOrders]);
 
@@ -321,7 +331,7 @@ const HomeScreen = ({ navigation }: any) => {
   ].filter(Boolean).slice(0, 4) as any[];
 
   const metrics = [
-    {
+    canViewOrders && {
       key: 'active',
       icon: ClipboardList,
       iconColor: F.maroon,
@@ -329,9 +339,9 @@ const HomeScreen = ({ navigation }: any) => {
       label: 'Active orders',
       value: String(counts.active),
       hint: 'In pipeline',
-      onPress: canViewOrders ? () => navigation.navigate('Orders', { screen: 'OrdersHome' }) : undefined,
+      onPress: () => navigation.navigate('Orders', { screen: 'OrdersHome' }),
     },
-    {
+    canViewCustomers && {
       key: 'customers',
       icon: Users,
       iconColor: F.indigo,
@@ -341,7 +351,7 @@ const HomeScreen = ({ navigation }: any) => {
       hint: 'Saved clients',
       onPress: hasPermission(user?.role, Permissions.MANAGE_CUSTOMERS) ? () => navigation.navigate('MoreStack', { screen: 'Customers' }) : undefined,
     },
-    {
+    canViewMenu && {
       key: 'menu',
       icon: UtensilsCrossed,
       iconColor: F.emerald,
@@ -349,7 +359,7 @@ const HomeScreen = ({ navigation }: any) => {
       label: 'Menu items',
       value: String(counts.menuItems),
       hint: 'Live catalogue',
-      onPress: hasPermission(user?.role, Permissions.MANAGE_MENU_STOCK) ? () => navigation.navigate('MoreStack', { screen: 'Stock' }) : undefined,
+      onPress: () => navigation.navigate('MoreStack', { screen: 'Stock' }),
     },
     canSeeMoney && {
       key: 'outstanding',
@@ -539,10 +549,11 @@ const HomeScreen = ({ navigation }: any) => {
           )}
 
           {/* ---------- Overview Grid ---------- */}
+          {metrics.length > 0 && (
           <FadeInSection delay={80} offset={6}>
             <View style={styles.secHeader}>
               <Text style={styles.secTitle}>Overview</Text>
-              {canSeeMoney && (
+              {canViewAnalytics && (
                 <Pressable onPress={() => navigation.navigate('MoreStack', { screen: 'Analytics' })} hitSlop={8} style={styles.secLink}>
                   <Text style={styles.secLinkText}>Analytics</Text>
                   <ArrowUpRight size={14} color={F.maroon} strokeWidth={2.2} />
@@ -571,6 +582,7 @@ const HomeScreen = ({ navigation }: any) => {
               </View>
             )}
           </FadeInSection>
+          )}
 
           {/* ---------- Upcoming Events Carousel ---------- */}
           {canViewOrders && (
@@ -600,8 +612,8 @@ const HomeScreen = ({ navigation }: any) => {
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={{ gap: 12, paddingRight: gutter }}
-                  style={{ marginHorizontal: -gutter, paddingLeft: gutter }}
+                  contentContainerStyle={{ gap: 12, paddingLeft: gutter, paddingRight: gutter }}
+                  style={{ marginHorizontal: -gutter }}
                 >
                   {upcoming.map((o: any) => (
                     <EventCard key={o.id} order={o} onPress={() => openOrder(o)} />
@@ -708,7 +720,7 @@ const MetricCard = ({ icon: Icon, iconColor, iconBg, label, value, hint, onPress
 );
 
 const EventCard = ({ order, onPress }: any) => {
-  const d = new Date(order.eventDate);
+  const d = orderDate({ eventDate: order.eventDate }) || new Date(order.eventDate);
   const today = new Date();
   const diffDays = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date(today).setHours(0, 0, 0, 0)) / 86400000);
   const when = diffDays === 0 ? 'TODAY' : diffDays === 1 ? 'TOMORROW' : `IN ${diffDays}D`;
@@ -829,8 +841,9 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(223,178,77,0.85)',
   },
   heroMainRow: { gap: 14 },
-  heroLabelRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  heroLabelRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
   heroOverline: {
+    flexShrink: 1,
     fontFamily: Fonts.semiBold,
     fontSize: 10.5,
     letterSpacing: 1.0,

@@ -15,13 +15,13 @@ import { formatDate, formatCurrency } from './utils';
  * the PDF is taken as base64 and written into the app's own cache folder, which
  * is always shareable.
  */
-async function printAndSharePdf(
+export async function printAndSharePdf(
   html: string,
   opts: { dialogTitle: string; fileName: string; pageSize?: { width: number; height: number } }
-) {
+): Promise<boolean> {
   if (!(await Sharing.isAvailableAsync())) {
-    alert('Sharing is not available on this device.');
-    return;
+    Alert.alert('Sharing unavailable', 'Sharing is not available on this device.');
+    return false;
   }
 
   let base64: string | undefined;
@@ -34,7 +34,7 @@ async function printAndSharePdf(
   }
   if (!base64) throw new Error('The PDF could not be generated.');
 
-  const file = new File(Paths.cache, `${opts.fileName}-${Date.now()}.pdf`);
+  const file = new File(Paths.cache, `${opts.fileName}.pdf`);
   if (file.exists) file.delete();
   file.create();
   await file.write(base64, { encoding: 'base64' });
@@ -44,11 +44,12 @@ async function printAndSharePdf(
     dialogTitle: opts.dialogTitle,
     UTI: 'com.adobe.pdf',
   });
+  return true;
 }
 
 /**
  * Share the chosen menu boards (16 x 6.5 cm cards, English names) as a PDF on A4 or Legal paper.
- * Returns false when there is nothing to print.
+ * Returns false when there is nothing to print or sharing fails.
  */
 export async function shareStallBoardsPdf(names: string[], paper: PaperSize = 'a4'): Promise<boolean> {
   const clean = names.map((n) => n.trim()).filter(Boolean);
@@ -56,16 +57,16 @@ export async function shareStallBoardsPdf(names: string[], paper: PaperSize = 'a
   try {
     const logoDataUri = await getStallBoardLogoDataUri();
     const P = PAPERS[paper];
-    await printAndSharePdf(buildStallBoardsHtml(clean, { logoDataUri, paper }), {
+    return await printAndSharePdf(buildStallBoardsHtml(clean, { logoDataUri, paper }), {
       dialogTitle: 'Share menu boards',
       fileName: `menu-boards-${paper}`,
       pageSize: { width: P.ptW, height: P.ptH },
     });
   } catch (error: any) {
     console.error('Menu boards PDF error:', error);
-    alert(`Failed to share menu boards: ${error.message}`);
+    Alert.alert('Share failed', `Failed to share menu boards: ${error?.message || 'Unknown error'}`);
+    return false;
   }
-  return true;
 }
 
 export async function shareOrderPdf(order: any, type: 'bill' | 'menu', isQuotation: boolean, bill?: any) {

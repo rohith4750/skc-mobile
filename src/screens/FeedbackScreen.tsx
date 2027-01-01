@@ -55,20 +55,31 @@ const FeedbackScreen = ({ navigation }: any) => {
 
   useEffect(() => {
     AsyncStorage.getItem(STORAGE_KEY)
-      .then((raw) => setItems(raw ? JSON.parse(raw) : []))
+      .then((raw) => {
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        setItems(Array.isArray(parsed) ? parsed : []);
+      })
       .catch(() => {});
   }, []);
 
-  const persist = async (next: FeedbackEntry[]) => {
-    setItems(next);
-    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next)).catch(() => {});
+  const persist = async (next: FeedbackEntry[]): Promise<boolean> => {
+    try {
+      await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      setItems(next);
+      return true;
+    } catch {
+      showToast('Could not save feedback locally', 'error');
+      return false;
+    }
   };
 
   const recentOrders = useMemo(() => orders.slice(0, 6), [orders]);
 
   const avgRating = useMemo(() => {
     if (items.length === 0) return 0;
-    return items.reduce((s, i) => s + i.rating, 0) / items.length;
+    const sum = items.reduce((s, i) => s + (Number.isFinite(Number(i.rating)) ? Number(i.rating) : 0), 0);
+    return sum / items.length;
   }, [items]);
 
   const repeatCount = useMemo(
@@ -82,11 +93,11 @@ const FeedbackScreen = ({ navigation }: any) => {
       if (ratingFilter > 0 && i.rating !== ratingFilter) return false;
       if (!q) return true;
       return (
-        i.clientName.toLowerCase().includes(q) ||
-        i.eventName.toLowerCase().includes(q) ||
-        i.highlight.toLowerCase().includes(q) ||
-        i.improve.toLowerCase().includes(q) ||
-        (i.referralSource || '').toLowerCase().includes(q)
+        String(i.clientName || '').toLowerCase().includes(q) ||
+        String(i.eventName || '').toLowerCase().includes(q) ||
+        String(i.highlight || '').toLowerCase().includes(q) ||
+        String(i.improve || '').toLowerCase().includes(q) ||
+        String(i.referralSource || '').toLowerCase().includes(q)
       );
     });
   }, [items, ratingFilter, search]);

@@ -21,10 +21,10 @@ const esc = (value: unknown) =>
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
 
-/** Telugu (and other non-Latin) script is stripped so boards are always English. */
+/** Telugu (and other non-Latin) script and control/bidi chars are stripped so boards are always clean English. */
 const toEnglishName = (raw: unknown) =>
   String(raw ?? '')
-    .replace(/[^\u0000-ɏ -⁯]/g, '')
+    .replace(/[^\u0020-\u007E\u00A0-\u024F]/g, '')
     .replace(/\(\s*\)/g, '')
     .replace(/\s+/g, ' ')
     .trim();
@@ -54,7 +54,7 @@ const CORNER = (rot: number, pos: string) => `
 
 const boardHtml = (name: string) => {
   const len = name.length;
-  const fontSize = len <= 12 ? 12 : len <= 18 ? 10 : len <= 26 ? 8 : 6.5; // mm
+  const fontSize = len <= 12 ? 12 : len <= 18 ? 10 : len <= 26 ? 8 : len <= 38 ? 6.5 : len <= 52 ? 5.2 : 4.5; // mm
   return `
   <div class="board">
     <div class="frame-gold"><div class="frame-maroon"><div class="frame-thin">
@@ -97,7 +97,7 @@ export function buildStallBoardsHtml(
 <html>
 <head>
   <meta charset="UTF-8">
-  ${preview ? '<meta name="viewport" content="width=640, initial-scale=1">' : ''}
+  ${preview ? '<meta name="viewport" content="width=device-width, initial-scale=0.55, maximum-scale=3">' : ''}
   <style>
     @page { size: ${P.mmW}mm ${P.mmH}mm; margin: 0; }
     * { box-sizing: border-box; margin: 0; padding: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }

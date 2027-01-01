@@ -47,14 +47,16 @@ const TabItem = ({ routeName, focused, onPress, onLongPress }: any) => {
         <Icon size={21} color={focused ? Colors.primary : Colors.textTertiary} strokeWidth={focused ? 2.25 : 1.85} />
         <Animated.View style={[styles.activeGoldDot, { opacity: progress }]} />
       </View>
-      <Text style={[styles.label, focused && styles.labelActive]}>{LABELS[routeName] || routeName}</Text>
+      <Text style={[styles.label, focused && styles.labelActive]} numberOfLines={1} maxFontSizeMultiplier={1.15}>
+        {LABELS[routeName] || routeName}
+      </Text>
     </Pressable>
   );
 };
 
 // Full-screen flows (forms / checkout) hide the tab bar so the user can focus.
 // OrderDetail has its own sticky action bar, so the tab bar would stack under it.
-const HIDDEN_ON = ['NewOrder', 'CustomerForm', 'MenuItemForm', 'UserForm', 'OrderDetail'];
+const HIDDEN_ON = ['NewOrder', 'CustomerForm', 'MenuItemForm', 'UserForm', 'OrderDetail', 'Assistant'];
 
 const TabBar = ({ state, navigation }: any) => {
   const insets = useSafeAreaInsets();

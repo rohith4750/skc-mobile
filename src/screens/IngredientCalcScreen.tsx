@@ -1,8 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TextInput, Pressable, ActivityIndicator } from 'react-native';
-import * as Print from 'expo-print';
-import * as Sharing from 'expo-sharing';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Calculator, Share2 } from 'lucide-react-native';
+import { printAndSharePdf } from '../utils/pdfSharing';
 import { Colors, Fonts, Radii, Spacing, TabularNums } from '../theme/colors';
 import { Chip, ScreenHeader, formatINR } from '../components/ui';
 import { useToast } from '../components/Toast';
@@ -70,31 +70,37 @@ const MARGINS = [25, 30, 35, 40];
 const fmtQty = (val: number) => (val >= 10 ? Math.ceil(val).toString() : val.toFixed(1).replace(/\.0$/, ''));
 
 const IngredientCalcScreen = ({ navigation }: any) => {
+  const insets = useSafeAreaInsets();
   const { showToast } = useToast();
   const [preset, setPreset] = useState<PresetKey>('lunch');
   const [platesText, setPlatesText] = useState('200');
   const [marginPct, setMarginPct] = useState(35);
-  const [extraPct, setExtraPct] = useState(20); // labour, gas, transport overhead %
+  const [extraText, setExtraText] = useState('20'); // labour, gas, transport overhead %
   const [sharing, setSharing] = useState(false);
 
-  const plates = Math.max(10, parseInt(platesText, 10) || 100);
+  const parsedPlates = parseInt(platesText, 10);
+  const plates = Number.isFinite(parsedPlates) && parsedPlates > 0 ? parsedPlates : 0;
+  const parsedExtra = parseInt(extraText, 10);
+  const extraPct = Number.isFinite(parsedExtra) ? Math.max(0, Math.min(80, parsedExtra)) : 0;
+  const safePlates = Math.max(1, plates);
   const factor = plates / 100;
 
   const computed = useMemo(() => {
     const rows = PRESETS[preset].items.map((it) => {
-      const qty = it.per100 * factor;
+      const rawQty = it.per100 * factor;
+      const qty = rawQty >= 10 ? Math.ceil(rawQty) : Number(rawQty.toFixed(1));
       const cost = qty * it.rate;
       return { ...it, qty, cost };
     });
     const rawCost = rows.reduce((s, r) => s + r.cost, 0);
     const overhead = rawCost * (extraPct / 100);
     const totalCost = rawCost + overhead;
-    const costPerPlate = totalCost / plates;
-    const suggestedQuotePerPlate = Math.ceil(costPerPlate / (1 - marginPct / 100));
+    const costPerPlate = plates > 0 ? totalCost / safePlates : 0;
+    const suggestedQuotePerPlate = plates > 0 ? Math.ceil(costPerPlate / (1 - marginPct / 100)) : 0;
     const totalQuote = suggestedQuotePerPlate * plates;
     const expectedProfit = totalQuote - totalCost;
     return { rows, rawCost, overhead, totalCost, costPerPlate, suggestedQuotePerPlate, totalQuote, expectedProfit };
-  }, [preset, factor, plates, marginPct, extraPct]);
+  }, [preset, factor, plates, safePlates, marginPct, extraPct]);
 
   const sharePdf = async () => {
     if (sharing) return;
@@ -139,8 +145,10 @@ const IngredientCalcScreen = ({ navigation }: any) => {
           </div>
         </body></html>
       `;
-      const { uri } = await Print.printToFileAsync({ html });
-      await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: 'Ingredient Shopping List' });
+      await printAndSharePdf(html, {
+        dialogTitle: 'Ingredient Shopping List',
+        fileName: `shopping_list_${preset}_${plates}`,
+      });
     } catch {
       showToast('Could not generate PDF', 'error');
     } finally {
@@ -168,7 +176,7 @@ const IngredientCalcScreen = ({ navigation }: any) => {
         }
       />
 
-      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={[styles.scroll, { paddingBottom: Math.max(insets.bottom, 20) + 24 }]} showsVerticalScrollIndicator={false}>
         <View style={styles.card}>
           <Text style={styles.sectionLbl}>MEAL PROFILE</Text>
           <View style={styles.wrapRow}>
@@ -193,8 +201,8 @@ const IngredientCalcScreen = ({ navigation }: any) => {
               <Text style={styles.sectionLbl}>OVERHEAD (%)</Text>
               <TextInput
                 style={[styles.input, TabularNums]}
-                value={String(extraPct)}
-                onChangeText={(t) => setExtraPct(Math.max(0, Math.min(80, parseInt(t, 10) || 0)))}
+                value={extraText}
+                onChangeText={(t) => setExtraText(t.replace(/[^0-9]/g, ''))}
                 keyboardType="numeric"
                 placeholder="20"
                 placeholderTextColor={Colors.textTertiary}
@@ -254,9 +262,12 @@ const IngredientCalcScreen = ({ navigation }: any) => {
           ))}
         </View>
 
-        <Text style={styles.disclaimer}>
-          <Calculator size={11} color={Colors.textTertiary} />  Quantities & rates are indicative benchmarks for South Indian vegetarian events. Adjust overhead % for venue distance and live stalls.
-        </Text>
+        <View style={styles.disclaimerRow}>
+          <Calculator size={12} color={Colors.textTertiary} style={{ marginTop: 2 }} />
+          <Text style={styles.disclaimer}>
+            Quantities & rates are indicative benchmarks for South Indian vegetarian events. Adjust overhead % for venue distance and live stalls.
+          </Text>
+        </View>
       </ScrollView>
     </View>
   );
@@ -277,7 +288,7 @@ const styles = StyleSheet.create({
   quoteCard: { backgroundColor: Colors.surface, borderRadius: Radii.lg, borderWidth: 1, borderColor: Colors.border, overflow: 'hidden' },
   quoteAccent: { height: 3, backgroundColor: Colors.primary },
   quoteOverline: { fontFamily: Fonts.bold, fontSize: 10, letterSpacing: 0.7, color: Colors.primary },
-  quoteRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginTop: 4 },
+  quoteRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6, marginTop: 4 },
   quotePrice: { fontFamily: Fonts.bold, fontSize: 24, color: Colors.text, ...TabularNums },
   quoteUnit: { fontFamily: Fonts.medium, fontSize: 13, color: Colors.textSecondary },
   quoteTotal: { fontFamily: Fonts.bold, fontSize: 15, color: Colors.textSecondary, ...TabularNums },
@@ -295,7 +306,8 @@ const styles = StyleSheet.create({
   tdRate: { fontFamily: Fonts.regular, fontSize: 11, color: Colors.textTertiary, marginTop: 1, ...TabularNums },
   tdQty: { fontFamily: Fonts.semiBold, fontSize: 12.5, color: Colors.textSecondary, textAlign: 'right', ...TabularNums },
   tdCost: { fontFamily: Fonts.bold, fontSize: 13, color: Colors.text, textAlign: 'right', ...TabularNums },
-  disclaimer: { fontFamily: Fonts.regular, fontSize: 11.5, color: Colors.textTertiary, lineHeight: 16, paddingHorizontal: 2 },
+  disclaimerRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 6, paddingHorizontal: 2 },
+  disclaimer: { flex: 1, fontFamily: Fonts.regular, fontSize: 11.5, color: Colors.textTertiary, lineHeight: 16 },
 });
 
 export default IngredientCalcScreen;

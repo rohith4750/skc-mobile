@@ -109,8 +109,9 @@ const ToastCard = ({
       Animated.timing(translateY, { toValue: -26, duration: 170, useNativeDriver: true }),
       Animated.timing(opacity, { toValue: 0, duration: 160, useNativeDriver: true }),
       Animated.timing(scale, { toValue: 0.94, duration: 160, useNativeDriver: true }),
-    ]).start(({ finished }) => {
-      if (finished) onDismiss(item.id);
+    ]).start(() => {
+      // Always remove the toast even if the animation was interrupted so it can never stick.
+      onDismiss(item.id);
     });
   }, [item.id, onDismiss, opacity, scale, translateY]);
 

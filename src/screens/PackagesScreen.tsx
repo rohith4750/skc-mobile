@@ -9,8 +9,7 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import * as Print from 'expo-print';
-import * as Sharing from 'expo-sharing';
+import { printAndSharePdf } from '../utils/pdfSharing';
 import {
   Plus,
   Share2,
@@ -119,8 +118,10 @@ const PackagesScreen = ({ navigation }: any) => {
   useEffect(() => {
     AsyncStorage.getItem(STORAGE_KEY)
       .then((raw) => {
-        if (raw) setPackages(JSON.parse(raw));
-        else {
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          setPackages(Array.isArray(parsed) ? parsed : DEFAULT_PACKAGES);
+        } else {
           setPackages(DEFAULT_PACKAGES);
           AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(DEFAULT_PACKAGES)).catch(() => {});
         }
@@ -129,9 +130,15 @@ const PackagesScreen = ({ navigation }: any) => {
       .finally(() => setLoaded(true));
   }, []);
 
-  const persist = async (next: CateringPackage[]) => {
-    setPackages(next);
-    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next)).catch(() => {});
+  const persist = async (next: CateringPackage[]): Promise<boolean> => {
+    try {
+      await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      setPackages(next);
+      return true;
+    } catch {
+      showToast('Could not save packages locally', 'error');
+      return false;
+    }
   };
 
   const menuById = useMemo(() => {
@@ -152,9 +159,13 @@ const PackagesScreen = ({ navigation }: any) => {
   const filteredDishes = useMemo(() => {
     const q = dishSearch.trim().toLowerCase();
     return menuItems
-      .filter((m) => m.isActive && (!q || m.name.toLowerCase().includes(q) || (m.nameTelugu || '').toLowerCase().includes(q)))
-      .slice(0, 40);
-  }, [menuItems, dishSearch]);
+      .filter(
+        (m) =>
+          (m.isActive || selectedIds.includes(m.id)) &&
+          (!q || String(m.name || '').toLowerCase().includes(q) || String(m.nameTelugu || '').toLowerCase().includes(q))
+      )
+      .slice(0, 60);
+  }, [menuItems, dishSearch, selectedIds]);
 
   const openCreate = () => {
     setEditing(null);
@@ -190,15 +201,19 @@ const PackagesScreen = ({ navigation }: any) => {
       showToast('Enter a valid per-plate rate', 'error');
       return;
     }
-    const guests = Math.max(1, parseInt(minGuests, 10) || 50);
+    const guestsRaw = parseInt(minGuests, 10);
+    if (!Number.isFinite(guestsRaw) || guestsRaw <= 0) {
+      showToast('Enter a valid minimum guest count', 'error');
+      return;
+    }
+    const guests = guestsRaw;
     if (editing) {
       const next = packages.map((p) =>
         p.id === editing.id
           ? { ...p, name: name.trim(), mealType, ratePerPlate: price, minGuests: guests, description: description.trim(), menuItemIds: selectedIds }
           : p
       );
-      await persist(next);
-      showToast('Package updated', 'success');
+      if (await persist(next)) showToast('Package updated', 'success');
     } else {
       const created: CateringPackage = {
         id: `pkg_${Date.now()}`,
@@ -228,34 +243,33 @@ const PackagesScreen = ({ navigation }: any) => {
   };
 
   const useInOrder = (pkg: CateringPackage) => {
-    const today = new Date().toISOString().split('T')[0];
+    const d = new Date();
+    const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const sessionId = `mt_${Date.now()}`;
     const prefill = {
       eventName: pkg.name,
+      eventDate: today,
       orderType: 'EVENT',
       totalAmount: pkg.ratePerPlate * pkg.minGuests,
       numberOfMembers: pkg.minGuests,
-      mealTypes: [
-        {
-          id: `mt_${Date.now()}`,
+      mealTypeAmounts: {
+        [sessionId]: {
           menuType: pkg.mealType,
           eventName: pkg.name,
           venue: '',
           date: today,
           time: '',
           pricingMethod: 'plate-based',
-          numberOfPlates: String(pkg.minGuests),
-          platePrice: String(pkg.ratePerPlate),
-          manualAmount: '',
-          numberOfMembers: String(pkg.minGuests),
-          selectedMenuItems: pkg.menuItemIds,
-          itemCustomizations: {},
-          itemQuantities: {},
-          itemPrices: {},
+          numberOfPlates: pkg.minGuests,
+          platePrice: pkg.ratePerPlate,
+          manualAmount: 0,
+          amount: pkg.ratePerPlate * pkg.minGuests,
+          numberOfMembers: pkg.minGuests,
           services: [],
           description: pkg.description,
         },
-      ],
-      items: pkg.menuItemIds.map((id) => ({ menuItemId: id, quantity: 1 })),
+      },
+      items: pkg.menuItemIds.map((id) => ({ menuItemId: id, quantity: 1, mealType: sessionId })),
     };
     navigation.navigate('Orders', { screen: 'NewOrder', params: { duplicateFrom: prefill } });
   };
@@ -298,8 +312,10 @@ const PackagesScreen = ({ navigation }: any) => {
           <div class="foot">Srivatsasa &amp; Koundinya Caterers · Pure Vegetarian Specialists · Call: 9866525102</div>
         </body></html>
       `;
-      const { uri } = await Print.printToFileAsync({ html });
-      await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: `${pkg.name} Rate Card` });
+      await printAndSharePdf(html, {
+        dialogTitle: `${pkg.name} Rate Card`,
+        fileName: `${pkg.name.replace(/[^a-z0-9]+/gi, '_').toLowerCase()}_rate_card`,
+      });
     } catch {
       showToast('Could not generate rate card PDF', 'error');
     } finally {
@@ -498,7 +514,7 @@ const styles = StyleSheet.create({
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 8 },
   metaText: { fontFamily: Fonts.medium, fontSize: 11.5, color: Colors.textSecondary, ...TabularNums },
 
-  footer: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10, paddingTop: 9, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: Colors.borderLight },
+  footer: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginTop: 10, paddingTop: 9, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: Colors.borderLight },
   iconAction: { width: 32, height: 32, borderRadius: Radii.sm, borderWidth: 1, borderColor: Colors.borderLight, backgroundColor: Colors.surfaceSubtle, alignItems: 'center', justifyContent: 'center' },
   pdfBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, height: 32, paddingHorizontal: 10, borderRadius: Radii.sm, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.surfaceSubtle, marginLeft: 'auto' },
   pdfText: { fontFamily: Fonts.semiBold, fontSize: 11.5, color: Colors.text },

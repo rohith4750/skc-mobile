@@ -62,13 +62,23 @@ const VesselsScreen = ({ navigation }: any) => {
 
   useEffect(() => {
     AsyncStorage.getItem(STORAGE_KEY)
-      .then((raw) => setRecords(raw ? JSON.parse(raw) : []))
+      .then((raw) => {
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        setRecords(Array.isArray(parsed) ? parsed : []);
+      })
       .catch(() => {});
   }, []);
 
-  const persist = async (next: VesselDispatch[]) => {
-    setRecords(next);
-    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next)).catch(() => {});
+  const persist = async (next: VesselDispatch[]): Promise<boolean> => {
+    try {
+      await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      setRecords(next);
+      return true;
+    } catch {
+      showToast('Could not save vessel record locally', 'error');
+      return false;
+    }
   };
 
   const recentOrders = useMemo(() => orders.slice(0, 6), [orders]);
@@ -133,11 +143,17 @@ const VesselsScreen = ({ navigation }: any) => {
   const setStatus = async (rec: VesselDispatch, status: VesselStatus) => {
     const next = records.map((r) =>
       r.id === rec.id
-        ? { ...r, status, qtyReturned: status === 'returned' ? r.qtySent : r.qtyReturned }
+        ? {
+            ...r,
+            status,
+            // Reset qtyReturned when reopening so Units out reflects the full pending count again.
+            qtyReturned: status === 'returned' ? r.qtySent : status === 'out' ? 0 : r.qtyReturned,
+          }
         : r
     );
-    await persist(next);
-    showToast(status === 'returned' ? 'Marked returned' : status === 'missing' ? 'Flagged as missing' : 'Moved back to venue', 'success');
+    if (await persist(next)) {
+      showToast(status === 'returned' ? 'Marked returned' : status === 'missing' ? 'Flagged as missing' : 'Moved back to venue', 'success');
+    }
   };
 
   const confirmDelete = async () => {
