@@ -82,7 +82,7 @@ export type ScanAgentResponse = {
 
 export type ReadHandwritingRequest = { imageBase64: string };
 
-/** One line per handwritten line, in English letters. Doubtful words end with "(?)". Empty if nothing was readable. */
+/** One line per handwritten menu item, in English letters. Doubtful words end with "(?)". Empty if nothing was readable. */
 export type ReadHandwritingResponse = { text: string };
 
 export const agentApi = apiSlice.injectEndpoints({

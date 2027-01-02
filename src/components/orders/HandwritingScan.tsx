@@ -60,7 +60,7 @@ export const useHandwritingScan = () => {
         if (job !== jobRef.current) return;
         const result = String(res?.text ?? '').trim();
         if (result) setText(result);
-        else setError('No writing found. Take the photo closer, in good light.');
+        else setError('No menu items found. Take the photo closer, in good light.');
       } catch (err) {
         if (job === jobRef.current) setError(errorMessage(err));
       } finally {
@@ -154,8 +154,8 @@ export const HandwritingCard = ({ scan, onAddToNote }: Props) => {
     <View style={styles.card}>
       <View style={styles.head}>
         <View style={{ flex: 1 }}>
-          <Text style={styles.title}>Handwritten note</Text>
-          <Text style={styles.subtitle}>Take a photo of Telugu writing to get it in English letters.</Text>
+          <Text style={styles.title}>Handwritten menu</Text>
+          <Text style={styles.subtitle}>Take a photo of the menu sheet to get only the items, in English letters.</Text>
         </View>
         {started && (
           <Pressable onPress={() => confirmLoss('Remove this note?', () => reset())} hitSlop={10} accessibilityRole="button" accessibilityLabel="Remove handwritten note">
@@ -173,7 +173,7 @@ export const HandwritingCard = ({ scan, onAddToNote }: Props) => {
       {reading && (
         <View style={styles.statusRow} accessibilityLiveRegion="polite">
           <ActivityIndicator color={Colors.primary} />
-          <Text style={styles.statusText}>Reading the handwriting…</Text>
+          <Text style={styles.statusText}>Reading the items…</Text>
         </View>
       )}
 
@@ -201,7 +201,7 @@ export const HandwritingCard = ({ scan, onAddToNote }: Props) => {
             placeholderTextColor={Colors.textTertiary}
             accessibilityLabel="Note in English letters"
           />
-          <Text style={styles.hint}>Check every number, and any word marked (?), against the photo.</Text>
+          <Text style={styles.hint}>Check the items, and any word marked (?), against the photo.</Text>
           <View style={styles.row}>
             <Button title="Copy" icon={Copy} variant="secondary" onPress={copy} disabled={!text.trim()} style={styles.flex} />
             <Button title="Add to note" icon={StickyNote} onPress={() => onAddToNote(text.trim())} disabled={!text.trim()} style={styles.flex} />
