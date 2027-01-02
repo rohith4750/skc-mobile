@@ -1,6 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { View, Text, StyleSheet, FlatList, TextInput, Pressable } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import React, { useMemo, useState } from 'react';
+import { View, Text, StyleSheet, FlatList, TextInput, Pressable, RefreshControl } from 'react-native';
 import { Plus, CheckCircle2, AlertTriangle, Package, Trash2, MapPin, RotateCcw } from 'lucide-react-native';
 import { Colors, Fonts, Radii, Spacing, TabularNums } from '../theme/colors';
 import {
@@ -12,27 +11,22 @@ import {
   PressableScale,
   ScreenHeader,
   SearchBar,
+  SkeletonCard,
+  SyncStatusBanner,
   formatShortDate,
 } from '../components/ui';
 import { useGetOrdersQuery } from '../services/orderApi';
+import {
+  VesselDispatch,
+  VesselStatus,
+  saveErrorText,
+  useAddVesselDispatchMutation,
+  useDeleteVesselDispatchMutation,
+  useGetVesselDispatchesQuery,
+  useSetVesselStatusMutation,
+} from '../services/sharedRecordsApi';
 import { useToast } from '../components/Toast';
-
-const STORAGE_KEY = 'skc_vessel_dispatches_v1';
-
-type VesselStatus = 'out' | 'returned' | 'missing';
-
-type VesselDispatch = {
-  id: string;
-  eventLabel: string;
-  venue: string;
-  orderId?: string;
-  date: string;
-  itemName: string;
-  qtySent: number;
-  qtyReturned: number;
-  status: VesselStatus;
-  note?: string;
-};
+import { useDeviceUpload } from '../components/useDeviceUpload';
 
 const QUICK_ITEMS = ['Biryani Handi', 'Chafing Dish', 'Gas Cylinder', 'Serving Spoons', 'Steel Drums', 'Water Dispenser', 'Plates Crate', 'Tables'];
 
@@ -46,7 +40,15 @@ const VesselsScreen = ({ navigation }: any) => {
   const { showToast } = useToast();
   const { data: orders = [] } = useGetOrdersQuery();
 
-  const [records, setRecords] = useState<VesselDispatch[]>([]);
+  const { data: records = [], isLoading, isFetching, error, refetch } = useGetVesselDispatchesQuery(undefined, {
+    refetchOnMountOrArgChange: true,
+  });
+  const loadError = !!error && records.length === 0;
+  const [addDispatch, { isLoading: saving }] = useAddVesselDispatchMutation();
+  const [updateStatus, { isLoading: updating }] = useSetVesselStatusMutation();
+  const [deleteDispatch] = useDeleteVesselDispatchMutation();
+  const { failed: uploadFailed, retry: retryUpload } = useDeviceUpload('vessels');
+
   const [filter, setFilter] = useState<'all' | VesselStatus>('all');
   const [search, setSearch] = useState('');
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -59,27 +61,6 @@ const VesselsScreen = ({ navigation }: any) => {
   const [venue, setVenue] = useState('');
   const [orderId, setOrderId] = useState<string | undefined>(undefined);
   const [note, setNote] = useState('');
-
-  useEffect(() => {
-    AsyncStorage.getItem(STORAGE_KEY)
-      .then((raw) => {
-        if (!raw) return;
-        const parsed = JSON.parse(raw);
-        setRecords(Array.isArray(parsed) ? parsed : []);
-      })
-      .catch(() => {});
-  }, []);
-
-  const persist = async (next: VesselDispatch[]): Promise<boolean> => {
-    try {
-      await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-      setRecords(next);
-      return true;
-    } catch {
-      showToast('Could not save vessel record locally', 'error');
-      return false;
-    }
-  };
 
   const recentOrders = useMemo(() => orders.slice(0, 6), [orders]);
 
@@ -117,19 +98,19 @@ const VesselsScreen = ({ navigation }: any) => {
       showToast('Enter item name and quantity sent', 'error');
       return;
     }
-    const created: VesselDispatch = {
-      id: `vs_${Date.now()}`,
-      itemName: itemName.trim(),
-      qtySent: qty,
-      qtyReturned: 0,
-      eventLabel: eventLabel.trim() || 'Catering Event',
-      venue: venue.trim() || 'Venue not set',
-      orderId,
-      date: new Date().toISOString(),
-      status: 'out',
-      note: note.trim() || undefined,
-    };
-    await persist([created, ...records]);
+    try {
+      await addDispatch({
+        itemName: itemName.trim(),
+        qtySent: qty,
+        eventLabel: eventLabel.trim(),
+        venue: venue.trim(),
+        orderId,
+        note: note.trim(),
+      }).unwrap();
+    } catch (err) {
+      showToast(saveErrorText(err, 'Could not save the dispatch'), 'error');
+      return;
+    }
     setSheetOpen(false);
     setItemName('');
     setQtySent('');
@@ -141,26 +122,25 @@ const VesselsScreen = ({ navigation }: any) => {
   };
 
   const setStatus = async (rec: VesselDispatch, status: VesselStatus) => {
-    const next = records.map((r) =>
-      r.id === rec.id
-        ? {
-            ...r,
-            status,
-            // Reset qtyReturned when reopening so Units out reflects the full pending count again.
-            qtyReturned: status === 'returned' ? r.qtySent : status === 'out' ? 0 : r.qtyReturned,
-          }
-        : r
-    );
-    if (await persist(next)) {
+    if (updating) return;
+    try {
+      await updateStatus({ id: rec.id, status }).unwrap();
       showToast(status === 'returned' ? 'Marked returned' : status === 'missing' ? 'Flagged as missing' : 'Moved back to venue', 'success');
+    } catch (err) {
+      showToast(saveErrorText(err, 'Could not update the record'), 'error');
     }
   };
 
   const confirmDelete = async () => {
     if (!deleteTarget) return;
-    await persist(records.filter((r) => r.id !== deleteTarget.id));
+    const { id } = deleteTarget;
     setDeleteTarget(null);
-    showToast('Record removed', 'info');
+    try {
+      await deleteDispatch(id).unwrap();
+      showToast('Record removed', 'info');
+    } catch (err) {
+      showToast(saveErrorText(err, 'Could not delete the record'), 'error');
+    }
   };
 
   return (
@@ -192,6 +172,11 @@ const VesselsScreen = ({ navigation }: any) => {
             <Chip label={item.label} active={filter === item.key} onPress={() => setFilter(item.key as any)} />
           )}
         />
+        {uploadFailed && (
+          <View style={{ marginTop: 10 }}>
+            <SyncStatusBanner message="Some vessel records are still only on this phone" onRetry={retryUpload} />
+          </View>
+        )}
       </ScreenHeader>
 
       <FlatList
@@ -199,6 +184,7 @@ const VesselsScreen = ({ navigation }: any) => {
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.list}
         showsVerticalScrollIndicator={false}
+        refreshControl={<RefreshControl refreshing={isFetching && !isLoading} onRefresh={() => { refetch(); }} tintColor={Colors.primary} colors={[Colors.primary]} />}
         ListHeaderComponent={
           <View style={styles.kpiRow}>
             <View style={styles.kpiCell}>
@@ -264,13 +250,25 @@ const VesselsScreen = ({ navigation }: any) => {
           );
         }}
         ListEmptyComponent={
-          <EmptyState
+          isLoading ? (
+            <View>{[0, 1, 2].map((i) => <SkeletonCard key={i} />)}</View>
+          ) : loadError ? (
+            <EmptyState
+              icon={AlertTriangle}
+              title="Couldn't load vessel records"
+              message="Check your connection and try again."
+              actionLabel="Retry"
+              onAction={refetch}
+            />
+          ) : (
+            <EmptyState
             icon={Package}
             title="No vessel logs yet"
             message="Record handis, gas cylinders, chafing dishes, or tables sent to venues to prevent losses."
             actionLabel="Log dispatch"
             onAction={() => setSheetOpen(true)}
           />
+          )
         }
       />
 
@@ -280,7 +278,7 @@ const VesselsScreen = ({ navigation }: any) => {
         title="Log vessel dispatch"
         subtitle="Record equipment sent to a catering venue"
         showClose
-        footer={<Button title="Save dispatch" onPress={saveRecord} />}
+        footer={<Button title="Save dispatch" onPress={saveRecord} loading={saving} />}
       >
         <Text style={styles.label}>Quick pick item</Text>
         <View style={styles.wrapRow}>

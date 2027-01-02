@@ -1,7 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { View, Text, StyleSheet, FlatList, TextInput, Pressable } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Plus, Star, Trash2, MessageSquareText, UserCheck } from 'lucide-react-native';
+import React, { useMemo, useState } from 'react';
+import { View, Text, StyleSheet, FlatList, TextInput, Pressable, RefreshControl } from 'react-native';
+import { AlertTriangle, Plus, Star, Trash2, MessageSquareText, UserCheck } from 'lucide-react-native';
 import { Colors, Fonts, Radii, Spacing, TabularNums } from '../theme/colors';
 import {
   AppSheet,
@@ -13,24 +12,20 @@ import {
   PressableScale,
   ScreenHeader,
   SearchBar,
+  SkeletonCard,
+  SyncStatusBanner,
   formatShortDate,
 } from '../components/ui';
 import { useGetOrdersQuery } from '../services/orderApi';
+import {
+  FeedbackEntry,
+  saveErrorText,
+  useAddFeedbackMutation,
+  useDeleteFeedbackMutation,
+  useGetFeedbackQuery,
+} from '../services/sharedRecordsApi';
 import { useToast } from '../components/Toast';
-
-const STORAGE_KEY = 'skc_event_feedback_v1';
-
-type FeedbackEntry = {
-  id: string;
-  orderId?: string;
-  clientName: string;
-  eventName: string;
-  rating: number;
-  highlight: string;
-  improve: string;
-  referralSource?: string;
-  createdAt: string;
-};
+import { useDeviceUpload } from '../components/useDeviceUpload';
 
 const REFERRAL_SOURCES = ['Repeat client', 'Word of mouth', 'Priest / Purohit', 'Function hall', 'Google / Instagram', 'Other'];
 
@@ -38,7 +33,14 @@ const FeedbackScreen = ({ navigation }: any) => {
   const { showToast } = useToast();
   const { data: orders = [] } = useGetOrdersQuery();
 
-  const [items, setItems] = useState<FeedbackEntry[]>([]);
+  const { data: items = [], isLoading, isFetching, error, refetch } = useGetFeedbackQuery(undefined, {
+    refetchOnMountOrArgChange: true,
+  });
+  const loadError = !!error && items.length === 0;
+  const [addFeedback, { isLoading: saving }] = useAddFeedbackMutation();
+  const [deleteFeedback] = useDeleteFeedbackMutation();
+  const { failed: uploadFailed, retry: retryUpload } = useDeviceUpload('feedback');
+
   const [ratingFilter, setRatingFilter] = useState<number>(0);
   const [search, setSearch] = useState('');
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -52,27 +54,6 @@ const FeedbackScreen = ({ navigation }: any) => {
   const [highlight, setHighlight] = useState('');
   const [improve, setImprove] = useState('');
   const [referral, setReferral] = useState('');
-
-  useEffect(() => {
-    AsyncStorage.getItem(STORAGE_KEY)
-      .then((raw) => {
-        if (!raw) return;
-        const parsed = JSON.parse(raw);
-        setItems(Array.isArray(parsed) ? parsed : []);
-      })
-      .catch(() => {});
-  }, []);
-
-  const persist = async (next: FeedbackEntry[]): Promise<boolean> => {
-    try {
-      await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-      setItems(next);
-      return true;
-    } catch {
-      showToast('Could not save feedback locally', 'error');
-      return false;
-    }
-  };
 
   const recentOrders = useMemo(() => orders.slice(0, 6), [orders]);
 
@@ -107,18 +88,20 @@ const FeedbackScreen = ({ navigation }: any) => {
       showToast('Enter client name', 'error');
       return;
     }
-    const created: FeedbackEntry = {
-      id: `fb_${Date.now()}`,
-      orderId,
-      clientName: clientName.trim(),
-      eventName: eventName.trim() || 'Catering Event',
-      rating,
-      highlight: highlight.trim(),
-      improve: improve.trim(),
-      referralSource: referral || undefined,
-      createdAt: new Date().toISOString(),
-    };
-    await persist([created, ...items]);
+    try {
+      await addFeedback({
+        orderId,
+        clientName: clientName.trim(),
+        eventName: eventName.trim(),
+        rating,
+        highlight: highlight.trim(),
+        improve: improve.trim(),
+        referralSource: referral || undefined,
+      }).unwrap();
+    } catch (err) {
+      showToast(saveErrorText(err, 'Could not save the feedback'), 'error');
+      return;
+    }
     setSheetOpen(false);
     setOrderId(undefined);
     setClientName('');
@@ -132,9 +115,14 @@ const FeedbackScreen = ({ navigation }: any) => {
 
   const confirmDelete = async () => {
     if (!deleteTarget) return;
-    await persist(items.filter((i) => i.id !== deleteTarget.id));
+    const { id } = deleteTarget;
     setDeleteTarget(null);
-    showToast('Feedback removed', 'info');
+    try {
+      await deleteFeedback(id).unwrap();
+      showToast('Feedback removed', 'info');
+    } catch (err) {
+      showToast(saveErrorText(err, 'Could not delete the feedback'), 'error');
+    }
   };
 
   return (
@@ -165,6 +153,11 @@ const FeedbackScreen = ({ navigation }: any) => {
             />
           )}
         />
+        {uploadFailed && (
+          <View style={{ marginTop: 10 }}>
+            <SyncStatusBanner message="Some feedback records are still only on this phone" onRetry={retryUpload} />
+          </View>
+        )}
       </ScreenHeader>
 
       <FlatList
@@ -172,6 +165,7 @@ const FeedbackScreen = ({ navigation }: any) => {
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.list}
         showsVerticalScrollIndicator={false}
+        refreshControl={<RefreshControl refreshing={isFetching && !isLoading} onRefresh={() => { refetch(); }} tintColor={Colors.primary} colors={[Colors.primary]} />}
         ListHeaderComponent={
           <View style={styles.kpiRow}>
             <View style={styles.kpiCell}>
@@ -229,13 +223,25 @@ const FeedbackScreen = ({ navigation }: any) => {
           </View>
         )}
         ListEmptyComponent={
-          <EmptyState
+          isLoading ? (
+            <View>{[0, 1, 2].map((i) => <SkeletonCard key={i} />)}</View>
+          ) : loadError ? (
+            <EmptyState
+              icon={AlertTriangle}
+              title="Couldn't load feedback"
+              message="Check your connection and try again."
+              actionLabel="Retry"
+              onAction={refetch}
+            />
+          ) : (
+            <EmptyState
             icon={MessageSquareText}
             title="No feedback recorded yet"
             message="Capture post-event ratings, kitchen improvements, and referral sources to grow repeat business."
             actionLabel="Log feedback"
             onAction={() => setSheetOpen(true)}
           />
+          )
         }
       />
 
@@ -245,7 +251,7 @@ const FeedbackScreen = ({ navigation }: any) => {
         title="Log client feedback"
         subtitle="Capture quality notes and referral source"
         showClose
-        footer={<Button title="Save feedback" onPress={saveEntry} />}
+        footer={<Button title="Save feedback" onPress={saveEntry} loading={saving} />}
       >
         {recentOrders.length > 0 && (
           <>

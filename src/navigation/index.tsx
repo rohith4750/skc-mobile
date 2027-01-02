@@ -44,6 +44,7 @@ import IngredientCalcScreen from '../screens/IngredientCalcScreen';
 import PosterStudioScreen from '../screens/PosterStudioScreen';
 import AssistantScreen from '../screens/AssistantScreen';
 
+import { useDeviceUpload } from '../components/useDeviceUpload';
 import { useAuth } from '../services/AuthContext';
 import { Colors } from '../theme/colors';
 import { hasPermission, Permissions, UserRole } from '../utils/rbac';
@@ -199,6 +200,9 @@ const MainTabs = () => {
   const canViewBills = hasPermission(user?.role, Permissions.VIEW_BILLS_TAB);
   const canViewOrders = hasPermission(user?.role, Permissions.VIEW_ORDERS_TAB);
   const canViewDelivery = hasPermission(user?.role, Permissions.VIEW_DELIVERY_TAB);
+
+  // Records older versions kept on this phone only; anything that fails is tried again next time
+  useDeviceUpload('all', hasPermission(user?.role, Permissions.MANAGE_ORDERS));
 
   // Supervisor: only order details and customer details. No Home dashboard (it is built around money).
   if (hasPermission(user?.role, [UserRole.SUPERVISOR])) {

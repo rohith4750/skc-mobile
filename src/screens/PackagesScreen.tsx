@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -7,10 +7,11 @@ import {
   TextInput,
   Pressable,
   ActivityIndicator,
+  RefreshControl,
 } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { printAndSharePdf } from '../utils/pdfSharing';
 import {
+  AlertTriangle,
   Plus,
   Share2,
   ArrowRight,
@@ -31,23 +32,19 @@ import {
   PressableScale,
   ScreenHeader,
   SearchBar,
+  SyncStatusBanner,
   formatINR,
 } from '../components/ui';
 import { useGetMenuQuery } from '../services/menuApi';
+import {
+  CateringPackage,
+  saveErrorText,
+  useDeletePackageMutation,
+  useGetPackagesQuery,
+  useSavePackageMutation,
+} from '../services/sharedRecordsApi';
 import { useToast } from '../components/Toast';
-
-const STORAGE_KEY = 'skc_packages_v1';
-
-export type CateringPackage = {
-  id: string;
-  name: string;
-  mealType: 'breakfast' | 'lunch' | 'dinner' | 'snacks' | 'hi-tea';
-  ratePerPlate: number;
-  minGuests: number;
-  description: string;
-  menuItemIds: string[];
-  createdAt: string;
-};
+import { useDeviceUpload } from '../components/useDeviceUpload';
 
 const MEAL_OPTIONS: { key: CateringPackage['mealType']; label: string }[] = [
   { key: 'breakfast', label: 'Breakfast' },
@@ -57,39 +54,6 @@ const MEAL_OPTIONS: { key: CateringPackage['mealType']; label: string }[] = [
   { key: 'hi-tea', label: 'Hi-Tea' },
 ];
 
-const DEFAULT_PACKAGES: CateringPackage[] = [
-  {
-    id: 'pkg_morning',
-    name: 'Classic Morning Tiffin',
-    mealType: 'breakfast',
-    ratePerPlate: 140,
-    minGuests: 50,
-    description: 'Traditional South Indian vegetarian breakfast with chutneys, sambar & hot filter coffee.',
-    menuItemIds: [],
-    createdAt: new Date().toISOString(),
-  },
-  {
-    id: 'pkg_muhurtham',
-    name: 'Traditional Muhurtham Lunch',
-    mealType: 'lunch',
-    ratePerPlate: 320,
-    minGuests: 100,
-    description: 'Authentic banana-leaf wedding feast with sweets, flavoured rice, curries, pappu, sambar & curd.',
-    menuItemIds: [],
-    createdAt: new Date().toISOString(),
-  },
-  {
-    id: 'pkg_reception',
-    name: 'Executive Reception Dinner',
-    mealType: 'dinner',
-    ratePerPlate: 420,
-    minGuests: 150,
-    description: 'Curated vegetarian buffet with welcome drinks, starters, North & South Indian mains & desserts.',
-    menuItemIds: [],
-    createdAt: new Date().toISOString(),
-  },
-];
-
 const esc = (v: any) =>
   String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
@@ -97,8 +61,13 @@ const PackagesScreen = ({ navigation }: any) => {
   const { showToast } = useToast();
   const { data: menuItems = [] } = useGetMenuQuery();
 
-  const [packages, setPackages] = useState<CateringPackage[]>([]);
-  const [loaded, setLoaded] = useState(false);
+  const { data: packages = [], isLoading, isFetching, error, refetch } = useGetPackagesQuery(undefined, {
+    refetchOnMountOrArgChange: true,
+  });
+  const [storePackage, { isLoading: saving }] = useSavePackageMutation();
+  const [deletePackage] = useDeletePackageMutation();
+  const { failed: uploadFailed, retry: retryUpload } = useDeviceUpload('packages');
+
   const [filter, setFilter] = useState<string>('all');
   const [search, setSearch] = useState('');
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -114,32 +83,6 @@ const PackagesScreen = ({ navigation }: any) => {
   const [description, setDescription] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [dishSearch, setDishSearch] = useState('');
-
-  useEffect(() => {
-    AsyncStorage.getItem(STORAGE_KEY)
-      .then((raw) => {
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          setPackages(Array.isArray(parsed) ? parsed : DEFAULT_PACKAGES);
-        } else {
-          setPackages(DEFAULT_PACKAGES);
-          AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(DEFAULT_PACKAGES)).catch(() => {});
-        }
-      })
-      .catch(() => setPackages(DEFAULT_PACKAGES))
-      .finally(() => setLoaded(true));
-  }, []);
-
-  const persist = async (next: CateringPackage[]): Promise<boolean> => {
-    try {
-      await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-      setPackages(next);
-      return true;
-    } catch {
-      showToast('Could not save packages locally', 'error');
-      return false;
-    }
-  };
 
   const menuById = useMemo(() => {
     const m = new Map<string, any>();
@@ -207,35 +150,34 @@ const PackagesScreen = ({ navigation }: any) => {
       return;
     }
     const guests = guestsRaw;
-    if (editing) {
-      const next = packages.map((p) =>
-        p.id === editing.id
-          ? { ...p, name: name.trim(), mealType, ratePerPlate: price, minGuests: guests, description: description.trim(), menuItemIds: selectedIds }
-          : p
-      );
-      if (await persist(next)) showToast('Package updated', 'success');
-    } else {
-      const created: CateringPackage = {
-        id: `pkg_${Date.now()}`,
+    try {
+      await storePackage({
+        id: editing?.id,
         name: name.trim(),
         mealType,
         ratePerPlate: price,
         minGuests: guests,
         description: description.trim(),
         menuItemIds: selectedIds,
-        createdAt: new Date().toISOString(),
-      };
-      await persist([created, ...packages]);
-      showToast('Package created', 'success');
+      }).unwrap();
+    } catch (err) {
+      showToast(saveErrorText(err, 'Could not save the package'), 'error');
+      return;
     }
+    showToast(editing ? 'Package updated' : 'Package created', 'success');
     setSheetOpen(false);
   };
 
   const confirmDelete = async () => {
     if (!deleteTarget) return;
-    await persist(packages.filter((p) => p.id !== deleteTarget.id));
+    const { id } = deleteTarget;
     setDeleteTarget(null);
-    showToast('Package deleted', 'info');
+    try {
+      await deletePackage(id).unwrap();
+      showToast('Package deleted', 'info');
+    } catch (err) {
+      showToast(saveErrorText(err, 'Could not delete the package'), 'error');
+    }
   };
 
   const toggleDish = (id: string) => {
@@ -347,14 +289,28 @@ const PackagesScreen = ({ navigation }: any) => {
             <Chip label={item.label} active={filter === item.key} onPress={() => setFilter(item.key)} />
           )}
         />
+        {uploadFailed && (
+          <View style={{ marginTop: 10 }}>
+            <SyncStatusBanner message="Some packages are still only on this phone" onRetry={retryUpload} />
+          </View>
+        )}
       </ScreenHeader>
 
-      {!loaded ? (
+      {isLoading ? (
         <ActivityIndicator color={Colors.primary} style={{ marginTop: 40 }} />
+      ) : error && packages.length === 0 ? (
+        <EmptyState
+          icon={AlertTriangle}
+          title="Couldn't load packages"
+          message="Check your connection and try again."
+          actionLabel="Retry"
+          onAction={refetch}
+        />
       ) : (
         <FlatList
           data={filtered}
           keyExtractor={(item) => item.id}
+          refreshControl={<RefreshControl refreshing={isFetching && !isLoading} onRefresh={() => { refetch(); }} tintColor={Colors.primary} colors={[Colors.primary]} />}
           contentContainerStyle={styles.list}
           showsVerticalScrollIndicator={false}
           renderItem={({ item }) => {
@@ -430,7 +386,7 @@ const PackagesScreen = ({ navigation }: any) => {
         title={editing ? 'Edit package' : 'New menu package'}
         subtitle="Build a reusable quote template"
         showClose
-        footer={<Button title={editing ? 'Save changes' : 'Create package'} icon={Check} onPress={savePackage} />}
+        footer={<Button title={editing ? 'Save changes' : 'Create package'} icon={Check} onPress={savePackage} loading={saving} />}
       >
         <Text style={styles.label}>Package name</Text>
         <TextInput style={styles.input} value={name} onChangeText={setName} placeholder="e.g. Gold Muhurtham Feast" placeholderTextColor={Colors.textTertiary} />

@@ -1,5 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -11,6 +10,7 @@ import {
   Modal,
   ActivityIndicator,
 } from 'react-native';
+import { useIsFocused } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import DateTimePicker, { DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import {
@@ -28,8 +28,9 @@ import {
   UtensilsCrossed,
 } from 'lucide-react-native';
 import { Colors, Radii, Shadows, Spacing } from '../theme/colors';
-import { AppSheet, Button, Card, Chip, EmptyState, IconButton, ScreenHeader, SkeletonCard } from '../components/ui';
+import { AppSheet, Button, Card, Chip, EmptyState, IconButton, ScreenHeader, SkeletonCard, SyncStatusBanner } from '../components/ui';
 import { useToast } from '../components/Toast';
+import { useDeviceUpload } from '../components/useDeviceUpload';
 import PrepItemRow from '../components/events/PrepItemRow';
 import { sharePrepSheetPdf } from '../components/events/prepSheetHtml';
 import {
@@ -43,8 +44,12 @@ import {
   todayKey,
 } from '../components/events/eventUtils';
 import { useKitchenPrep } from '../services/eventsApi';
+import { saveErrorText, useGetPrepTicksQuery, useSetPrepTickMutation } from '../services/sharedRecordsApi';
 
 type ViewMode = 'meal' | 'items';
+
+/** How often ticks made on other phones show up while this screen is open */
+const TICK_REFRESH_MS = 20000;
 
 const KitchenPrepScreen = ({ navigation }: any) => {
   const insets = useSafeAreaInsets();
@@ -55,32 +60,43 @@ const KitchenPrepScreen = ({ navigation }: any) => {
   const [includeQuotations, setIncludeQuotations] = useState(true);
   const [mode, setMode] = useState<ViewMode>('meal');
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
-  const [doneMap, setDoneMap] = useState<Record<string, boolean>>({});
   const [showPicker, setShowPicker] = useState(false);
   const [sharing, setSharing] = useState(false);
 
-  const prepStorageKey = `skc_prep_done_${dateKey}`;
-  useEffect(() => {
-    AsyncStorage.getItem(prepStorageKey)
-      .then((raw) => setDoneMap(raw ? JSON.parse(raw) : {}))
-      .catch(() => setDoneMap({}));
-  }, [prepStorageKey]);
+  const isFocused = useIsFocused();
+  const { currentData: doneKeys, error: ticksError, refetch: refetchTicks } = useGetPrepTicksQuery(dateKey, {
+    refetchOnMountOrArgChange: true,
+    pollingInterval: isFocused ? TICK_REFRESH_MS : 0,
+  });
+  const [setPrepTick] = useSetPrepTickMutation();
+  const { failed: uploadFailed, retry: retryUpload } = useDeviceUpload('prep');
+  const doneMap = useMemo(() => {
+    const map: Record<string, boolean> = {};
+    doneKeys?.forEach((k) => { map[k] = true; });
+    return map;
+  }, [doneKeys]);
 
   const toggleDone = useCallback(
-    (key: string) => {
-      setDoneMap((prev) => {
-        const next = { ...prev, [key]: !prev[key] };
-        AsyncStorage.setItem(prepStorageKey, JSON.stringify(next)).catch(() => {});
-        return next;
-      });
+    async (key: string) => {
+      // Ticks not loaded yet: we can't tell whether this tap should tick or untick
+      if (!doneKeys) {
+        showToast('Prep ticks are still loading. Try again in a moment.', 'info');
+        return;
+      }
+      try {
+        await setPrepTick({ dateKey, itemKey: key, done: !doneMap[key] }).unwrap();
+      } catch (err) {
+        showToast(saveErrorText(err, 'Could not save the tick'), 'error');
+      }
     },
-    [prepStorageKey]
+    [dateKey, doneKeys, doneMap, setPrepTick, showToast]
   );
 
   const { sheet, data, isLoading, isFetching, error, refetch: refetchOrders } = useKitchenPrep(dateKey, includeQuotations);
   const refetch = useCallback(() => {
     refetchOrders();
-  }, [refetchOrders]);
+    refetchTicks();
+  }, [refetchOrders, refetchTicks]);
 
   const today = todayKey();
   const tomorrow = addDaysToKey(today, 1);
@@ -389,6 +405,15 @@ const KitchenPrepScreen = ({ navigation }: any) => {
             onPress={() => setIncludeQuotations((v) => !v)}
           />
         </ScrollView>
+        {uploadFailed ? (
+          <View style={{ marginTop: 10 }}>
+            <SyncStatusBanner message="Some ticks are still only on this phone" onRetry={retryUpload} />
+          </View>
+        ) : ticksError ? (
+          <View style={{ marginTop: 10 }}>
+            <SyncStatusBanner message="Couldn't update the prep ticks" onRetry={refetchTicks} />
+          </View>
+        ) : null}
       </ScreenHeader>
 
       {renderBody()}

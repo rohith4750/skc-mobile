@@ -32,6 +32,7 @@ export const apiSlice = createApi({
     'Order', 'Customer', 'Product', 'Stock', 'Material', 'Supervisor', 'Expense', 'Workforce',
     // feature areas
     'Analytics', 'Event', 'KitchenPrep', 'Enquiry', 'Quotation', 'WorkforcePayment', 'User', 'Alert', 'Recipe',
+    'Vessel', 'Feedback', 'Package', 'PrepTick',
   ],
   endpoints: () => ({}),
 });
